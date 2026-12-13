@@ -193,10 +193,15 @@ def studio_test(cmd, out):
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
     try:
         info_path = Path(HOME) / "studio.json"
-        for _ in range(100):
-            if info_path.exists():
+        for _ in range(300):
+            if info_path.exists() or hub.poll() is not None:
                 break
             time.sleep(0.1)
+        if not info_path.exists():
+            hub.terminate()
+            err = hub.communicate(timeout=10)[1].decode(errors="replace")
+            raise AssertionError(f"studio did not start (exit {hub.returncode}):\n{err}")
+        time.sleep(0.2)
         info = json.loads(info_path.read_text())
         base = f"http://127.0.0.1:{info['port']}"
 
