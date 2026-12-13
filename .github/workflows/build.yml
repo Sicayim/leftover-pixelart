@@ -31,7 +31,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install PyInstaller
-        run: python -m pip install pyinstaller
+        run: python -m pip install pyinstaller pywebview
 
       - name: Test from source
         run: python tests/smoke_test.py
@@ -51,9 +51,9 @@ jobs:
         if: runner.os == 'Windows'
         run: python -m zipfile -c ${{ matrix.name }}.zip ${{ matrix.exe }} README.md
 
-      - name: Zip (macOS, with PixelArt Studio.app)
+      - name: Zip (macOS, with LO PixelArt.app)
         if: runner.os == 'macOS'
-        run: python -m zipfile -c ${{ matrix.name }}.zip "dist/PixelArt Studio.app" ${{ matrix.exe }} README.md
+        run: python -m zipfile -c ${{ matrix.name }}.zip "dist/LO PixelArt.app" ${{ matrix.exe }} README.md
 
       - uses: actions/upload-artifact@v4
         with:

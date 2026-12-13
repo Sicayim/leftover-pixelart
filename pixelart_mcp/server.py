@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import stat
 import sys
 import traceback
 from pathlib import Path
@@ -34,11 +35,11 @@ class Server:
         info = studio.studio_alive()
         if info:
             studio._request(info, "/api/open", {"page": page, "sprite": sprite}, timeout=10)
-            return f"Opened PixelArt Studio ({page}): {studio.studio_url(info, page, sprite)}"
+            return f"Opened LO PixelArt ({page}): {studio.studio_url(info, page, sprite)}"
         info = studio.launch_studio_process(self.ws.out_dir, page, sprite)
         if not info:
             raise SpriteError("the studio did not start; the user can start it by double-clicking pixelart-mcp")
-        return (f"Started PixelArt Studio ({page}): {studio.studio_url(info, page, sprite)}. "
+        return (f"Started LO PixelArt ({page}): {studio.studio_url(info, page, sprite)}. "
                 "From now on every tool call shows up live in the editor.")
 
     def handle(self, msg):
@@ -116,6 +117,18 @@ def serve(out_dir):
             stdout.flush()
 
 
+def _started_by_user():
+    """True when a person started us (terminal, double-click, Dock) rather than an AI app.
+    AI apps talk MCP over a pipe on stdin; a terminal is a tty, Finder/Dock give /dev/null."""
+    try:
+        if sys.stdin is None or sys.stdin.isatty():
+            return True
+        mode = os.fstat(sys.stdin.fileno()).st_mode
+        return not (stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or stat.S_ISREG(mode))
+    except (OSError, ValueError, AttributeError):
+        return sys.stdin is None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pixelart-mcp", description="MCP server that lets AI assistants draw pixel art for GameMaker.")
     ap.add_argument("--out", help="Output folder (default: $PIXELART_OUT or ~/Documents/PixelArtMCP)")
@@ -123,7 +136,7 @@ def main(argv=None):
     ap.add_argument("--print-config", action="store_true",
                     help="Print the JSON snippet to paste into Claude Desktop / Gemini CLI settings, then exit.")
     ap.add_argument("--studio", action="store_true",
-                    help="Open PixelArt Studio, the editor window (the default when started from a terminal or by double-click).")
+                    help="Open LO PixelArt, the editor window (the default when started from a terminal or by double-click).")
     ap.add_argument("--mcp", action="store_true", help="Run as an MCP stdio server even when started from a terminal.")
     ap.add_argument("--page", default="editor", choices=["editor", "reference"], help=argparse.SUPPRESS)
     ap.add_argument("--sprite", help=argparse.SUPPRESS)
@@ -144,8 +157,7 @@ def main(argv=None):
              "env": {"PYTHONPATH": str(Path(__file__).resolve().parent.parent)}}
         print(json.dumps({"mcpServers": {"pixelart": entry}}, indent=2))
         return
-    interactive = sys.stdin is not None and sys.stdin.isatty()
-    if args.studio or (interactive and not args.mcp):
+    if args.studio or (not args.mcp and _started_by_user()):
         studio.run_studio(out, args.page, args.sprite, background=args.background,
                           open_ui=not args.no_window, port=args.port)
         return

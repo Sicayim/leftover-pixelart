@@ -17,6 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from pixelart_mcp import png  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from gif_decode import decode as gif_decode  # noqa: E402
 
 
 HOME = tempfile.mkdtemp(prefix="pixelart_home_")  # isolated settings: never talk to a real running studio
@@ -176,6 +178,42 @@ def main():
         c.tool("redo")
         c.tool("move_frame", frame=0, to=3)
         c.tool("move_frame", frame=3, to=0)
+
+        # 0.3 tools: project palettes, stamping, layers from PNGs, dithering, edge shading, gif, numbered frames
+        c.tool("save_palette", name="forest_test", colors=["#1a1c2c", "#436d60", "#7fb069", "#e6aa68", "#ffffff"])
+        c.tool("save_palette", name="forest_test", colors=["#000000"], expect_error=True)  # no overwrite by accident
+        assert "forest_test" in c.tool("list_palettes")[0]["text"]
+        c.tool("new_sprite", name="spr_bush", width=6, height=6, palette="forest_test")
+        c.tool("draw_rows", rows=[".2222.", "222222", "222222", "222222", ".2222.", "..33.."])
+        c.tool("shade_edge", light="top-left")
+        bush = json.loads(c.tool("get_pixels")[0]["text"])
+        assert bush["rows"][1][0] != "2" and bush["rows"][3][5] != "2", bush  # lit left edge, shaded right edge
+        c.tool("new_sprite", name="spr_field", width=20, height=10, palette="forest_test", frames=2)
+        c.tool("dither_fill", color="1", pattern="checker", h=2)
+        field = json.loads(c.tool("get_pixels", sprite="spr_field")[0]["text"])
+        assert field["rows"][0].startswith("1.1.1.") and field["rows"][1].startswith(".1.1.1"), field["rows"][:2]
+        c.tool("stamp", source="spr_bush", sprite="spr_field", to_x=2, to_y=4, all_frames=True)
+        c.tool("stamp", source="spr_bush", sprite="spr_field", to_x=12, to_y=4, flip_x=True, frame=1)
+        f1 = json.loads(c.tool("get_pixels", sprite="spr_field", frame=1)[0]["text"])
+        assert f1["rows"][9][4:6] != ".." and f1["rows"][9][14:16] != "..", f1["rows"]
+        c.tool("stamp", source="spr_bush", to_x=0, to_y=0, rotate=45, expect_error=True)
+        ground = bytearray(40 * 10 * 4)
+        for x in range(40):
+            ground[(9 * 40 + x) * 4:(9 * 40 + x) * 4 + 4] = bytes((90, 60, 30, 255))
+        png.write(Path(out) / "ground_strip2.png", 40, 10, ground)
+        c.tool("import_layer", path=str(Path(out) / "ground_strip2.png"), layer="ground", sprite="spr_field", at=0)
+        info = c.tool("sprite_info", sprite="spr_field")[0]["text"]
+        assert "0 'ground'" in info, info
+        prev = c.tool("preview", sprites=["spr_bush", "spr_field"], background="#436D60")
+        pw, ph, pbuf = png.decode(base64.b64decode(prev[0]["data"]))
+        assert ph > pw / 4 and tuple(pbuf[(2 * pw + 2) * 4:(2 * pw + 2) * 4 + 3]) != (0x43, 0x6d, 0x60)
+        c.tool("export", sprite="spr_field", formats=["frames", "gif"], frame_name="{name}_{n:03}", first_number=1,
+               frames_folder=False)
+        ff = Path(out) / "spr_field"
+        assert (ff / "spr_field_001.png").exists() and (ff / "spr_field_002.png").exists()
+        gw, gh, gframes = gif_decode((ff / "spr_field.gif").read_bytes())
+        assert len(gframes) == 2 and gw % 20 == 0 and gw // 20 == gh // 10, (gw, gh, len(gframes))
+        c.tool("export", sprite="spr_field", formats=["frames"], frame_name="../x_{n}", expect_error=True)
         print(res)
     finally:
         c.close()
@@ -228,7 +266,7 @@ def studio_test(cmd, out):
         assert http("/api/state", token="wrong")[0] == 401
         assert http("/api/state", host="evil.example:47911")[0] == 403
         code, page = http("/", token=None)
-        assert code == 200 and info["token"].encode() in page and b"PixelArt Studio" in page
+        assert code == 200 and info["token"].encode() in page and b"LO PixelArt" in page
         assert http("/reference", token=None)[0] == 200
 
         # an MCP client now forwards to the studio
@@ -256,6 +294,17 @@ def studio_test(cmd, out):
         img = c.tool("get_reference", name="my knight")
         assert img[0]["type"] == "image" and base64.b64decode(img[0]["data"]) == ref_png
         assert http("/api/reference", {"name": "../evil", "data": base64.b64encode(ref_png).decode()})[0] == 400
+
+        # animated GIFs for the drag-out corner and the line-up
+        code, data = http("/api/gif/spr_live.gif")
+        assert code == 200 and gif_decode(data)[2], code
+        code, data = http("/api/gif/lineup.gif?names=spr_live,spr_slime&bg=%23436d60")
+        assert code == 200 and len(gif_decode(data)[2]) >= 1
+        assert http("/api/gif/..%2Fevil.gif")[0] == 400
+        code, r = http("/api/gif_file", {"names": ["spr_live"]})
+        assert code == 200 and Path(r["path"]).read_bytes()[:6] == b"GIF89a", r
+        assert http("/api/native", {"action": "drag_file", "path": r["path"]})[1]["ok"] is False  # no app window here
+        assert http("/api/reveal", {"path": "/etc/passwd"})[0] == 400
         c.close()
     finally:
         hub.terminate()

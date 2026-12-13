@@ -1,4 +1,4 @@
-"""PixelArt Studio: a local editor window that shares sprites live with the AI.
+"""LO PixelArt: a local editor window that shares sprites live with the AI.
 
 The studio process runs a small HTTP server on 127.0.0.1 and owns the sprites while it is open.
 MCP server processes (started by Claude Desktop, Gemini CLI, ...) find it through
@@ -25,9 +25,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from . import __version__
+from . import __version__, gif, native
 from .canvas import SpriteError
-from .tools import REF_NAME_RE, Workspace
+from .tools import NAME_RE, REF_NAME_RE, Workspace, lineup_animation, sprite_gif
 
 SETTINGS_DIR = Path(os.environ.get("PIXELART_HOME") or (Path.home() / ".pixelart-mcp")).expanduser()
 STUDIO_FILE = SETTINGS_DIR / "studio.json"
@@ -121,8 +121,14 @@ def _chromium_candidates():
                                                   "microsoft-edge", "brave-browser")) if p]
 
 
-def open_window(url):
-    """Open url in a chromeless app window (Chrome/Edge app mode), else in the default browser."""
+def open_window(url, page="editor"):
+    """Open url in the studio's own window; without one, a chromeless Chrome/Edge app window or the browser."""
+    if native.running():
+        try:
+            native.open_page(url, page)
+            return
+        except Exception as e:
+            log("native window failed:", e)
     args = [f"--app={url}", "--window-size=1440,900"]
     try:
         if sys.platform == "darwin":
@@ -185,6 +191,8 @@ class Hub:
         self.info = {"port": port, "token": token}
         self.ws.studio_opener = self._open_from_tool
         self._next_id = 1
+        self.settings_dir = SETTINGS_DIR
+        self._gif_cache = {}
 
     def _log(self, source, tool, sprite, frame, error, text):
         self.activity.append({"id": self._next_id, "t": time.time(), "source": source, "tool": tool,
@@ -193,8 +201,63 @@ class Hub:
 
     def _open_from_tool(self, page, sprite):
         url = studio_url(self.info, page, sprite)
-        open_window(url)
-        return f"Opened PixelArt Studio ({page}) at {url}"
+        open_window(url, page)
+        return f"Opened LO PixelArt ({page}) at {url}"
+
+    # ---- GIFs for the drag-out corner and the line-up ----
+    def gif_bytes(self, names, scale=None, background=None):
+        with self.lock:
+            sps = [self.ws.get(n) for n in names]
+            key = (tuple(names), tuple(self.ws.revs.get(n, 0) for n in names), scale, background)
+            hit = self._gif_cache.get(key)
+            if hit:
+                return hit
+            big = max(max(sp.width, sp.height) for sp in sps)
+            s = scale or max(1, min(8, 256 // big))
+            if len(sps) == 1:
+                data = sprite_gif(sps[0], s, background)
+            else:
+                from .tools import _bg_color
+                W, H, frames, durs = lineup_animation(sps, s, background)
+                data = gif.encode(W, H, frames, durs, background=_bg_color(background))
+            if len(self._gif_cache) > 12:
+                self._gif_cache.pop(next(iter(self._gif_cache)))
+            self._gif_cache[key] = data
+            return data
+
+    def gif_file(self, body):
+        names = body.get("names") or [body.get("name")]
+        for n in names:
+            if not isinstance(n, str) or not NAME_RE.match(n):
+                raise SpriteError("bad sprite name")
+        data = self.gif_bytes(names, _opt_int(body.get("scale")), body.get("background") or None)
+        if len(names) == 1:
+            folder, fname = self.ws.out_dir / names[0], f"{names[0]}.gif"
+        else:
+            folder, fname = self.ws.out_dir / "lineups", "_".join(names)[:120] + ".gif"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / fname
+        path.write_bytes(data)
+        return {"path": str(path)}
+
+    def is_export_file(self, path):
+        try:
+            p = Path(path).resolve()
+            return p.is_file() and p.suffix.lower() in (".gif", ".png") and self.ws.out_dir.resolve() in p.parents
+        except OSError:
+            return False
+
+    def reveal(self, body):
+        path = Path(body.get("path") or self.ws.out_dir)
+        if not (path == self.ws.out_dir or self.is_export_file(path)):
+            raise SpriteError("can only show files in the sprites folder")
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(path)] if path.is_file() else ["open", str(path)])
+        elif sys.platform == "win32":
+            subprocess.Popen(["explorer", f"/select,{path}"] if path.is_file() else ["explorer", str(path)])
+        else:
+            subprocess.Popen(["xdg-open", str(path.parent if path.is_file() else path)])
+        return {"ok": True}
 
     def tool(self, name, args, source):
         with self.lock:
@@ -282,6 +345,13 @@ class Hub:
         return {"ok": True}
 
 
+def _opt_int(v):
+    try:
+        return max(1, min(16, int(v))) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
 def make_handler(hub):
     allowed_hosts = {f"127.0.0.1:{hub.port}", f"localhost:{hub.port}"}
     pages = {"/": "editor.html", "/index.html": "editor.html", "/reference": "reference.html"}
@@ -347,6 +417,15 @@ def make_handler(hub):
                     return self._send(200, hub.state())
                 if url.path == "/api/sprite":
                     return self._send(200, hub.sprite_json(q.get("name", [None])[0]))
+                if url.path.startswith("/api/gif/"):
+                    # /api/gif/<name>.gif or /api/gif/lineup.gif?names=a,b — the file name is what a drag-out saves as
+                    names = [n for n in q.get("names", [""])[0].split(",") if n] or [url.path[9:].removesuffix(".gif")]
+                    for n in names:
+                        if not NAME_RE.match(n):
+                            raise SpriteError("bad sprite name")
+                    data = hub.gif_bytes(names, _opt_int(q.get("scale", [None])[0]), q.get("bg", [None])[0] or None)
+                    return self._send(200, data, "image/gif",
+                                      {"Content-Disposition": f'inline; filename="{url.path[9:]}"'})
                 if url.path == "/api/reference":
                     name = q.get("name", [""])[0]
                     if not REF_NAME_RE.match(name):
@@ -379,10 +458,34 @@ def make_handler(hub):
                 if url.path == "/api/quit":
                     self._send(200, {"ok": True})
                     threading.Thread(target=hub.httpd.shutdown, daemon=True).start()
+                    if native.running():
+                        threading.Timer(0.3, native.quit_all).start()
                     return
                 if url.path == "/api/open":
-                    open_window(studio_url(hub.info, body.get("page", "editor"), body.get("sprite")))
+                    page = "reference" if body.get("page") == "reference" else "editor"
+                    url_ = studio_url(hub.info, page, body.get("sprite"))
+                    if body.get("ref"):
+                        url_ += "#" + quote(str(body["ref"]))
+                    open_window(url_, page)
                     return self._send(200, {"ok": True})
+                if url.path == "/api/native":
+                    # drag-out, copy and paste through the app window (only when it is running)
+                    if not native.running() or native._bridge is None:
+                        return self._send(200, {"ok": False, "error": "not in the app window"})
+                    b, act = native._bridge, body.get("action")
+                    if act == "drag_file":
+                        return self._send(200, b.drag_file(str(body.get("path", ""))))
+                    if act == "copy_file":
+                        return self._send(200, b.copy_file(str(body.get("path", ""))))
+                    if act == "copy_png":
+                        return self._send(200, b.copy_png(str(body.get("data", ""))))
+                    if act == "read_png":
+                        return self._send(200, {"ok": True, "data": b.read_png()})
+                    return self._send(400, {"error": "unknown action"})
+                if url.path == "/api/gif_file":
+                    return self._send(200, hub.gif_file(body))
+                if url.path == "/api/reveal":
+                    return self._send(200, hub.reveal(body))
                 self._send(404, {"error": "not found"})
             except (SpriteError, ValueError, KeyError, OSError, binascii.Error) as e:
                 self._send(400, {"error": str(e)})
@@ -402,9 +505,12 @@ def _bind(port):
 def run_studio(out_dir, page="editor", sprite=None, background=False, open_ui=True, port=None):
     existing = studio_alive()
     if existing:
-        print(f"PixelArt Studio is already running: {studio_url(existing, page, sprite)}", flush=True)
+        print(f"LO PixelArt is already running: {studio_url(existing, page, sprite)}", flush=True)
         if open_ui:
-            open_window(studio_url(existing, page, sprite))
+            try:
+                _request(existing, "/api/open", {"page": page, "sprite": sprite}, timeout=10)
+            except (OSError, ValueError):
+                open_window(studio_url(existing, page, sprite), page)
         return
     port = port or int(os.environ.get("PIXELART_PORT", DEFAULT_PORT))
     httpd, port = _bind(port)
@@ -424,31 +530,46 @@ def run_studio(out_dir, page="editor", sprite=None, background=False, open_ui=Tr
     STUDIO_FILE.write_text(json.dumps(info), "utf-8")
     remember_out_dir(hub.ws.out_dir)
     url = studio_url(info, page, sprite)
-    msg = (f"PixelArt Studio {__version__}\n"
+    use_native = open_ui and native.available()
+    msg = (f"LO PixelArt {__version__}\n"
            f"  Editor:    {url}\n"
            f"  Reference: {studio_url(info, 'reference')}\n"
            f"  Sprites:   {hub.ws.out_dir}\n"
-           f"Keep this window open while you use the studio. AI apps connected through MCP draw into it live.\n"
-           f"Press Ctrl+C to quit.")
+           + ("Close the studio window to quit.\n" if use_native else
+              "Keep this window open while you use the studio. AI apps connected through MCP draw into it live.\n"
+              "Press Ctrl+C to quit."))
     try:
         print(msg, flush=True)
     except (OSError, ValueError):
         pass
-    if open_ui:
-        threading.Timer(0.3, open_window, args=(url,)).start()
-    if background:
-        def watchdog():
-            while True:
-                time.sleep(30)
-                if time.time() - hub.last_seen > IDLE_EXIT_SECONDS:
-                    httpd.shutdown()
-                    return
-        threading.Thread(target=watchdog, daemon=True).start()
+    server = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True)
+    server.start()
     try:
-        httpd.serve_forever(poll_interval=0.5)
+        if use_native:
+            try:
+                native.run(hub, url, page)  # returns when the last window is closed
+                return
+            except Exception as e:
+                log("native window unavailable, using the browser:", e)
+        if open_ui:
+            threading.Timer(0.3, open_window, args=(url, page)).start()
+        if background:
+            def watchdog():
+                while server.is_alive():
+                    time.sleep(30)
+                    if time.time() - hub.last_seen > IDLE_EXIT_SECONDS:
+                        httpd.shutdown()
+                        return
+            threading.Thread(target=watchdog, daemon=True).start()
+        while server.is_alive():
+            server.join(0.5)
     except KeyboardInterrupt:
         pass
     finally:
+        try:
+            httpd.shutdown()
+        except Exception:
+            pass
         httpd.server_close()
         try:
             cur = read_studio_info()

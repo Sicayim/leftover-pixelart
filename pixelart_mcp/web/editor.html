@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>PixelArt Studio</title>
+<title>LO PixelArt</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{
@@ -28,7 +28,26 @@ input[type=number]{width:64px}
 .tools{grid-area:tools;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;overflow-y:auto}
 .tools button{width:38px;height:36px;padding:0;font-size:16px;display:flex;align-items:center;justify-content:center}
 .tools hr{width:30px;border:0;border-top:1px solid var(--line);margin:4px 0}
-.stage{grid-area:stage;position:relative;overflow:auto;background:#121216;display:flex}
+.stagewrap{grid-area:stage;position:relative;min-width:0;min-height:0}
+.stage{position:absolute;inset:0;overflow:auto;background:#121216;display:flex}
+.stage.pan,.stage.pan #view{cursor:grab}
+.gifdock{user-select:none;-webkit-user-select:none;position:absolute;right:14px;bottom:14px;background:#1d1d24f0;border:1px solid var(--line);border-radius:10px;padding:6px 6px 5px;display:flex;flex-direction:column;align-items:center;gap:4px;box-shadow:0 8px 24px #0009;z-index:5;max-width:190px}
+.gifdock .pic{border-radius:6px;overflow:hidden;line-height:0;background-color:#fff;background-image:linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%),linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%);background-size:12px 12px;background-position:0 0,6px 6px}
+.gifdock img{max-width:170px;max-height:150px;min-width:48px;min-height:48px;object-fit:contain;image-rendering:pixelated;cursor:grab;display:block}
+.gifdock .cap{font-size:11px;color:var(--dim);display:flex;gap:4px;align-items:center;white-space:nowrap}
+.gifdock button{padding:0 6px;font-size:11px;line-height:18px}
+.gifdock.busy img{opacity:.55}
+.colors2{position:relative;width:62px;height:58px;flex:none}
+.cur-color .colors2 .sw{position:absolute;width:38px;height:38px}
+.colors2 #curSw{left:0;top:0;z-index:2}
+.colors2 #curSw2{right:0;bottom:0;z-index:1}
+.colors2 .swap{position:absolute;right:-4px;top:-4px;font-size:11px;padding:0 3px;line-height:14px;border:0;background:none;color:var(--dim)}
+.tools input{width:38px;padding:2px;text-align:center;font-size:11px}
+.lineup{display:flex;flex-direction:column;gap:10px}
+.lineup .picks{display:flex;flex-wrap:wrap;gap:4px 12px;max-height:110px;overflow:auto}
+.lineup canvas{image-rendering:pixelated;display:block;margin:0 auto;border-radius:6px;max-width:100%}
+.keys{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:3px 12px;font-size:12px}
+.keys b{font-family:ui-monospace,monospace;color:var(--accent2);font-weight:600;white-space:nowrap}
 .stage-inner{margin:auto;padding:40px}
 #view{display:block;image-rendering:pixelated;box-shadow:0 0 0 1px #000,0 8px 30px #0008;cursor:crosshair;
   background-color:#fff;background-image:linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%),linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%);
@@ -41,7 +60,8 @@ input[type=number]{width:64px}
 .sec h3 .spacer{flex:1}
 .sec h3 button{padding:1px 7px;font-size:12px;text-transform:none;letter-spacing:0}
 .cur-color{display:flex;gap:8px;align-items:center;margin-bottom:8px}
-.cur-color .sw{width:38px;height:38px;border-radius:6px;border:2px solid #fff3;position:relative;overflow:hidden}
+.cur-color .sw{width:38px;height:38px;border-radius:6px;border:2px solid #fff3;position:relative;overflow:hidden;background-image:linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%),linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%);background-size:10px 10px;background-position:0 0,5px 5px;background-color:#fff}
+.cur-color .sw i{position:absolute;inset:0}
 .cur-color input[type=color]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 .swatches{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
 .swatches div{aspect-ratio:1;border-radius:3px;cursor:pointer;border:1px solid #0006;position:relative}
@@ -83,14 +103,14 @@ input[type=number]{width:64px}
 .modal .row label{width:90px;color:var(--dim)}
 .modal .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .modal pre{background:#111;padding:10px;border-radius:6px;white-space:pre-wrap;word-break:break-all;font-size:12px;max-height:300px;overflow:auto}
-.coords{position:absolute;right:10px;bottom:8px;color:var(--dim);font-size:12px;background:#0008;padding:2px 6px;border-radius:4px;pointer-events:none}
+.coords{position:absolute;left:10px;bottom:8px;color:var(--dim);font-size:12px;background:#0008;padding:2px 6px;border-radius:4px;pointer-events:none}
 .kbd{color:var(--dim);font-size:11px}
 </style>
 </head>
 <body>
 <div class="app">
   <div class="top">
-    <div class="brand">PixelArt <span>Studio</span></div>
+    <div class="brand">LO <span>PixelArt</span></div>
     <select id="spriteSel" title="Sprite"></select>
     <button id="btnNew" title="New sprite">＋ New</button>
     <button id="btnResize" title="Canvas size">Canvas…</button>
@@ -105,36 +125,47 @@ input[type=number]{width:64px}
     <div class="spacer"></div>
     <span class="status" id="status"></span>
     <label class="kbd" title="Switch to the sprite the AI is working on"><input type="checkbox" id="follow" checked> follow AI</label>
+    <button id="btnKeys" title="Keyboard shortcuts (F1)">⌨ Keys</button>
     <button id="btnRef" title="Open the reference sketch page">✎ Reference</button>
     <button id="btnExport" class="primary" title="Export for GameMaker">Export</button>
     <button id="btnQuit" title="Quit the studio (AI apps keep working without it)">⏻</button>
   </div>
 
   <div class="tools" id="tools">
-    <button data-tool="pencil" title="Pencil (B)">✏️</button>
+    <button data-tool="marquee" title="Rectangular marquee (M)">⬚</button>
+    <button data-tool="move" title="Move selection or layer (V)">✥</button>
+    <button data-tool="pencil" title="Pencil (B) · right-click paints the 2nd color · Shift+click draws a line">✏️</button>
     <button data-tool="eraser" title="Eraser (E)">⌫</button>
-    <button data-tool="fill" title="Fill bucket (G)">🪣</button>
-    <button data-tool="line" title="Line (L)">╱</button>
-    <button data-tool="rect" title="Rectangle (R)">▭</button>
-    <button data-tool="ellipse" title="Ellipse (O)">◯</button>
-    <button data-tool="picker" title="Color picker (I, or right-click)">💧</button>
+    <button data-tool="fill" title="Paint bucket (G)">🪣</button>
+    <button data-tool="line" title="Line (L) · Shift snaps the angle">╱</button>
+    <button data-tool="rect" title="Rectangle (U, again for filled)">▭</button>
+    <button data-tool="ellipse" title="Ellipse (Shift+U, again for filled)">◯</button>
+    <button data-tool="picker" title="Eyedropper (I, or Alt+click)">💧</button>
+    <button data-tool="hand" title="Hand (H, or hold Space)">✋</button>
     <hr>
-    <button id="tFilled" title="Filled shapes (F)">■</button>
-    <button id="tMirX" title="Mirror left/right (M)">⇋</button>
+    <input type="number" id="brush" min="1" max="32" value="1" title="Brush size ( [ and ] )">
+    <button id="tFilled" title="Filled shapes">■</button>
+    <button id="tMirX" title="Mirror left/right">⇋</button>
     <button id="tMirY" title="Mirror top/bottom">⇵</button>
     <hr>
-    <button id="tGrid" title="Pixel grid (#)">#</button>
-    <button id="tOnion" title="Onion skin: show previous frame (N)">◐</button>
+    <button id="tGrid" title="Pixel grid (Ctrl+')">#</button>
+    <button id="tOnion" title="Onion skin: show previous frame (F3)">◐</button>
   </div>
 
+  <div class="stagewrap">
   <div class="stage" id="stage">
     <div class="stage-inner" id="stageInner"><canvas id="view" width="16" height="16"></canvas></div>
     <div class="empty" id="empty" style="display:none">
       <h2>No sprite open</h2>
       <p>Create one with <b>＋ New</b>, or ask your AI (Claude, Gemini…) to draw something. It shows up here live.</p>
-      <button class="primary" onclick="openNew()">＋ New sprite</button>
+      <button class="primary" id="emptyNew">＋ New sprite</button>
     </div>
-    <div class="coords" id="coords"></div>
+  </div>
+  <div class="coords" id="coords"></div>
+  <div class="gifdock" id="gifDock" style="display:none">
+    <div class="pic"><img id="gifImg" alt="animated GIF" draggable="true" title="Drag me into a chat, a folder or another app"></div>
+    <div class="cap"><span>⇱ drag GIF</span><button id="gifCopy" title="Copy the GIF file (paste it into a chat or folder)">copy</button><button id="gifReveal" title="Show the GIF file in its folder">folder</button><button id="gifHide" title="Hide (show again from the Animation panel)">✕</button></div>
+  </div>
   </div>
 
   <div class="time">
@@ -150,7 +181,7 @@ input[type=number]{width:64px}
       <input type="number" id="fDur" min="1" max="65535" step="1"> <span class="lbl">ms</span>
       <button id="fDurAll" title="Use this duration for every frame">all frames</button>
       <div class="spacer"></div>
-      <span class="kbd">←/→ frames · Space play · B E G L R O I tools</span>
+      <span class="kbd">←/→ frames · Enter play · F1 all shortcuts</span>
     </div>
     <div class="frames" id="frames"></div>
   </div>
@@ -159,7 +190,11 @@ input[type=number]{width:64px}
     <div class="sec">
       <h3>Color</h3>
       <div class="cur-color">
-        <div class="sw" id="curSw"><input type="color" id="colorInput"></div>
+        <div class="colors2">
+          <div class="sw" id="curSw" title="Main color (left click)"><i></i><input type="color" id="colorInput"></div>
+          <div class="sw" id="curSw2" title="Second color (right click)"><i></i><input type="color" id="colorInput2"></div>
+          <button class="swap" id="swapColors" title="Swap colors (X)">⇄</button>
+        </div>
         <div style="flex:1">
           <div id="curHex" style="font-family:ui-monospace,monospace"></div>
           <div class="kbd">alpha <input type="range" id="alpha" min="0" max="255" value="255" style="width:120px;vertical-align:middle"></div>
@@ -167,12 +202,18 @@ input[type=number]{width:64px}
       </div>
       <h3>Palette <span class="spacer"></span><button id="palAdd" title="Add the current color to the palette">＋ add</button></h3>
       <div class="swatches" id="swatches"></div>
-      <div class="kbd" style="margin-top:6px">Right-click a swatch to remove it.</div>
+      <div class="kbd" style="margin-top:6px">Click: main color · right-click: second color · Ctrl/Cmd+click: remove.</div>
     </div>
     <div class="sec">
       <h3>Animation <span class="spacer"></span><span id="fpsLbl" style="text-transform:none;letter-spacing:0"></span></h3>
       <canvas id="preview" width="128" height="128"></canvas>
       <div class="pv-row"><button id="playBtn">❚❚ Pause</button><span id="pvFrame"></span></div>
+      <div class="pv-row">
+        <label class="kbd" title="Background behind the sprite in the editor, previews and GIFs"><input type="checkbox" id="bdOn"> backdrop</label>
+        <input type="color" id="bdColor" value="#436d60" style="width:34px;height:22px;padding:0;border:0;background:none">
+        <button id="gifShow" title="Show the draggable GIF corner">GIF</button>
+        <button id="btnLineup" title="Play several sprites side by side">Line-up</button>
+      </div>
     </div>
     <div class="sec">
       <h3>Layers <span class="spacer"></span><button id="lAdd">＋ add</button></h3>
@@ -201,15 +242,29 @@ const TOKEN = "__TOKEN__";
 const PALETTES = ["pico8","db16","db32","endesga32","sweetie16","gameboy","grayscale8"];
 const IDX = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const $ = id => document.getElementById(id);
+const IS_MAC = /Mac/.test(navigator.platform);
 
 let S = null;                       // current sprite
 let cur = {frame: 0, layer: 0};
-let tool = "pencil", color = [0, 0, 0, 255];
-let zoom = 16, showGrid = true, onion = false, mirX = false, mirY = false, filled = true;
+let tool = "pencil", color = [0, 0, 0, 255], color2 = [255, 255, 255, 255];
+let zoom = 16, showGrid = true, onion = false, mirX = false, mirY = false, filled = false, brush = 1;
 let stroke = null;                  // in-progress drawing
 let pending = 0;                    // writes in flight
 let lastState = null, lastActId = 0, playing = true, pvFrame = 0, pvTimer = null, hover = null;
 let spriteRevLoaded = -1;
+let sel = null;                     // selection {x, y, w, h}
+let floating = null;                // pasted pixels not placed yet {buf, w, h, x, y, frame, layer}
+let clip = null;                    // internal clipboard {buf, w, h, x, y}
+let lastPt = null;                  // end of the last pencil stroke, for Shift+click lines
+let spaceDown = false, pan = null;
+const prefs = JSON.parse(localStorage.getItem("pixelart.prefs") || "{}");
+let backdrop = prefs.backdrop || null;   // "#rrggbb" or null = checkerboard
+let gifShown = prefs.gif !== false;
+const savePrefs = () => localStorage.setItem("pixelart.prefs", JSON.stringify({backdrop, gif: gifShown, bdColor: $("bdColor").value, lineup: lineupPicks}));
+let lineupPicks = prefs.lineup || [];
+if (prefs.bdColor) $("bdColor").value = prefs.bdColor;
+const NATIVE = () => !!window.pywebview;   // running inside the LO PixelArt app window
+const nativeCall = (action, args) => api("/api/native", Object.assign({action}, args || {}));
 
 // ---------- api ----------
 async function api(path, body) {
@@ -240,12 +295,13 @@ async function loadSprite(name, keepPos) {
   j.frames.forEach(f => f.cels = f.cels.map(b64ToBytes));
   S = j;
   spriteRevLoaded = j.rev;
-  if (!(keepPos && sameSprite)) { cur = {frame: 0, layer: Math.max(0, S.layers.length - 1)}; fitZoom(); }
+  if (!(keepPos && sameSprite)) { cur = {frame: 0, layer: Math.max(0, S.layers.length - 1)}; sel = null; floating = null; lastPt = null; fitZoom(); }
   cur.frame = Math.min(cur.frame, S.frames.length - 1);
   cur.layer = Math.min(cur.layer, S.layers.length - 1);
   history.replaceState(null, "", "/?sprite=" + encodeURIComponent(S.name));
-  document.title = S.name + " – PixelArt Studio";
+  document.title = S.name + " – LO PixelArt";
   render(true);
+  updateGif();
 }
 function fitZoom() {
   if (!S) return;
@@ -258,15 +314,14 @@ async function poll() {
   try {
     const st = await api("/api/state");
     $("status").textContent = "Sprites: " + st.out;
-    // sprite list
-    const sel = $("spriteSel");
+    const sel_ = $("spriteSel");
     const names = st.sprites.map(s => s.name);
-    if (sel.dataset.names !== names.join("|")) {
-      sel.dataset.names = names.join("|");
-      sel.innerHTML = names.length ? names.map(n => `<option>${esc(n)}</option>`).join("") : "<option value=''>(no sprites)</option>";
+    allNames = names;
+    if (sel_.dataset.names !== names.join("|")) {
+      sel_.dataset.names = names.join("|");
+      sel_.innerHTML = names.length ? names.map(n => `<option>${esc(n)}</option>`).join("") : "<option value=''>(no sprites)</option>";
     }
-    if (S) sel.value = S.name;
-    // references
+    if (S) sel_.value = S.name;
     const rs = $("refSel");
     if (rs.dataset.names !== st.references.join("|")) {
       const keep = rs.value;
@@ -274,13 +329,12 @@ async function poll() {
       rs.innerHTML = "<option value=''>(none)</option>" + st.references.map(n => `<option>${esc(n)}</option>`).join("");
       rs.value = st.references.includes(keep) ? keep : "";
     }
-    // activity
     const fresh = st.activity.filter(a => a.id > lastActId);
     if (lastState !== null) {
       for (const a of fresh) {
         if (a.source === "AI") {
           toast("AI · " + a.tool + (a.text ? " — " + a.text : ""), a.error);
-          if ($("follow").checked && a.sprite && names.includes(a.sprite) && (!S || S.name !== a.sprite) && !stroke) {
+          if ($("follow").checked && a.sprite && names.includes(a.sprite) && (!S || S.name !== a.sprite) && !stroke && !floating) {
             await loadSprite(a.sprite);
           }
           if (S && a.sprite === S.name && Number.isInteger(a.frame)) flashFrame(a.frame);
@@ -290,25 +344,25 @@ async function poll() {
     }
     if (st.activity.length) lastActId = st.activity[st.activity.length - 1].id;
     renderActivity(st.activity);
-    // choose a sprite on first load
     if (!S && names.length && lastState === null) {
       const want = new URLSearchParams(location.search).get("sprite");
       await loadSprite(names.includes(want) ? want : (names.includes(st.active) ? st.active : names[names.length - 1]));
     } else if (!S && names.length && !stroke) {
       await loadSprite(st.active && names.includes(st.active) ? st.active : names[0]);
     }
-    // reload the open sprite when someone else changed it
     if (S) {
       const me = st.sprites.find(s => s.name === S.name);
-      if (!me) { S = null; render(); }
-      else if (me.rev !== spriteRevLoaded && !stroke && pending === 0) await loadSprite(S.name, true);
-    } else if (!names.length) { render(); }
+      if (!me) { S = null; render(); updateGif(); }
+      else if (me.rev !== spriteRevLoaded && !stroke && !floating && pending === 0) await loadSprite(S.name, true);
+    } else if (!names.length) { render(); updateGif(); }
+    if (lineupOpen) lineupRefresh(st);
     lastState = st;
   } catch (e) {
     $("status").textContent = "Studio not reachable: " + e.message;
   }
   if (document.getElementById("spriteSel")) setTimeout(poll, 400);
 }
+let allNames = [];
 
 // ---------- compositing ----------
 function blend(dst, src, op) {
@@ -322,23 +376,39 @@ function blend(dst, src, op) {
     dst[i + 3] = oa;
   }
 }
-function composite(fi, override) {
-  const out = new Uint8ClampedArray(S.width * S.height * 4);
-  S.layers.forEach((L, li) => {
+function compositeOf(sp, fi, override) {
+  const out = new Uint8ClampedArray(sp.width * sp.height * 4);
+  sp.layers.forEach((L, li) => {
     if (!L.visible || L.opacity <= 0) return;
-    const src = (override && override.frame === fi && override.layer === li) ? override.data : S.frames[fi].cels[li];
+    const src = (override && override.frame === fi && override.layer === li) ? override.data : sp.frames[fi].cels[li];
     blend(out, src, L.opacity);
   });
   return out;
 }
+const composite = (fi, override) => compositeOf(S, fi, override);
 const scratch = document.createElement("canvas");
-function toCanvas(px) {
-  scratch.width = S.width; scratch.height = S.height;
-  scratch.getContext("2d").putImageData(new ImageData(px, S.width, S.height), 0, 0);
+function toCanvas(px, w, h) {
+  w = w || S.width; h = h || S.height;
+  scratch.width = w; scratch.height = h;
+  scratch.getContext("2d").putImageData(new ImageData(px, w, h), 0, 0);
   return scratch;
+}
+function workBuffer() {
+  // what the current cel looks like right now: a stroke in progress, or pixels being placed
+  if (stroke) return {frame: stroke.frame, layer: stroke.layer, data: stroke.work};
+  if (floating && floating.frame === cur.frame) {
+    const w = S.frames[floating.frame].cels[floating.layer].slice();
+    pasteInto(w, floating);
+    return {frame: floating.frame, layer: floating.layer, data: w};
+  }
+  return null;
 }
 
 // ---------- rendering ----------
+function applyBackdrop(el, size) {
+  if (backdrop) { el.style.backgroundImage = "none"; el.style.backgroundColor = backdrop; }
+  else { el.style.backgroundImage = ""; el.style.backgroundColor = ""; if (size) el.style.backgroundSize = size; }
+}
 function render(full) {
   const has = !!S;
   $("stageInner").style.display = has ? "" : "none";
@@ -354,6 +424,8 @@ function render(full) {
   document.querySelectorAll("#tools [data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === tool));
   $("tFilled").classList.toggle("on", filled); $("tMirX").classList.toggle("on", mirX); $("tMirY").classList.toggle("on", mirY);
   $("tGrid").classList.toggle("on", showGrid); $("tOnion").classList.toggle("on", onion);
+  $("brush").value = brush;
+  $("stage").classList.toggle("pan", tool === "hand" || spaceDown);
   const avg = S.frames.reduce((a, f) => a + f.duration, 0) / S.frames.length;
   $("fpsLbl").textContent = `${S.width}×${S.height} · ${S.frames.length} fr · ${(1000 / avg).toFixed(1)} fps`;
 }
@@ -361,24 +433,33 @@ function drawView() {
   const v = $("view"), W = S.width * zoom, H = S.height * zoom;
   if (v.width !== W || v.height !== H) { v.width = W; v.height = H; }
   const sz = Math.max(4, Math.min(16, zoom)) * 2;
-  v.style.backgroundSize = `${sz}px ${sz}px`; v.style.backgroundPosition = `0 0, ${sz / 2}px ${sz / 2}px`;
+  applyBackdrop(v);
+  if (!backdrop) { v.style.backgroundSize = `${sz}px ${sz}px`; v.style.backgroundPosition = `0 0, ${sz / 2}px ${sz / 2}px`; }
   const g = v.getContext("2d");
   g.imageSmoothingEnabled = false;
   g.clearRect(0, 0, W, H);
   if (onion && cur.frame > 0) {
     g.globalAlpha = 0.28; g.drawImage(toCanvas(composite(cur.frame - 1)), 0, 0, W, H); g.globalAlpha = 1;
   }
-  const ov = stroke ? {frame: cur.frame, layer: cur.layer, data: stroke.work} : null;
-  g.drawImage(toCanvas(composite(cur.frame, ov)), 0, 0, W, H);
+  g.drawImage(toCanvas(composite(cur.frame, workBuffer())), 0, 0, W, H);
   if (showGrid && zoom >= 6) {
     g.strokeStyle = "rgba(0,0,0,0.13)"; g.lineWidth = 1; g.beginPath();
     for (let x = 1; x < S.width; x++) { g.moveTo(x * zoom + .5, 0); g.lineTo(x * zoom + .5, H); }
     for (let y = 1; y < S.height; y++) { g.moveTo(0, y * zoom + .5); g.lineTo(W, y * zoom + .5); }
     g.stroke();
   }
-  if (hover && !stroke) {
+  const box = floating ? {x: floating.x, y: floating.y, w: floating.w, h: floating.h} : (stroke && stroke.selBox) || sel;
+  if (box) {
+    const r = [box.x * zoom + .5, box.y * zoom + .5, box.w * zoom - 1, box.h * zoom - 1];
+    g.lineWidth = 1; g.setLineDash([4, 4]);
+    g.strokeStyle = "#000"; g.lineDashOffset = 0; g.strokeRect(...r);
+    g.strokeStyle = "#fff"; g.lineDashOffset = 4; g.strokeRect(...r);
+    g.setLineDash([]);
+  }
+  if (hover && !stroke && ["pencil", "eraser", "line", "rect", "ellipse", "fill", "picker"].includes(tool)) {
+    const o = tool === "fill" || tool === "picker" ? 0 : Math.floor((brush - 1) / 2), b = tool === "fill" || tool === "picker" ? 1 : brush;
     g.strokeStyle = "rgba(255,255,255,.9)"; g.lineWidth = 1;
-    g.strokeRect(hover.x * zoom + .5, hover.y * zoom + .5, zoom - 1, zoom - 1);
+    g.strokeRect((hover.x - o) * zoom + .5, (hover.y - o) * zoom + .5, b * zoom - 1, b * zoom - 1);
   }
 }
 function renderFrames() {
@@ -391,13 +472,18 @@ function renderFrames() {
     const c = document.createElement("canvas");
     c.width = S.width; c.height = S.height;
     c.getContext("2d").putImageData(new ImageData(composite(i), S.width, S.height), 0, 0);
+    if (backdrop) c.style.background = backdrop;
     d.appendChild(c);
     const n = document.createElement("div"); n.className = "n"; n.textContent = `${i} · ${f.duration}ms`;
     d.appendChild(n);
-    d.onclick = () => { cur.frame = i; render(true); };
+    d.onclick = () => goFrame(i);
     box.appendChild(d);
   });
-  const sel = box.children[cur.frame]; if (sel) sel.scrollIntoView({block: "nearest", inline: "nearest"});
+  const sel_ = box.children[cur.frame]; if (sel_) sel_.scrollIntoView({block: "nearest", inline: "nearest"});
+}
+function goFrame(i) {
+  if (floating) dropFloating();
+  cur.frame = ((i % S.frames.length) + S.frames.length) % S.frames.length; render(true);
 }
 function updateThumb(i) {
   const d = $("frames").children[i]; if (!d) return;
@@ -416,7 +502,7 @@ function renderLayers() {
     d.innerHTML = `<span class="eye ${L.visible ? "" : "off"}" title="Show/hide">👁</span><span class="nm"></span>` +
       (S.layers.length > 1 ? `<button title="Merge into the layer below" ${li === 0 ? "disabled" : ""}>⤓</button><button title="Delete layer">✕</button>` : "");
     d.querySelector(".nm").textContent = L.name;
-    d.onclick = () => { cur.layer = li; renderLayers(); };
+    d.onclick = () => { if (floating) dropFloating(); cur.layer = li; renderLayers(); };
     d.querySelector(".eye").onclick = async e => { e.stopPropagation(); await tool_("update_layer", {sprite: S.name, layer: String(li), visible: !L.visible}); await loadSprite(S.name, true); };
     d.ondblclick = async () => { const n = prompt("Layer name", L.name); if (n && n !== L.name) { await tool_("update_layer", {sprite: S.name, layer: String(li), rename: n}); await loadSprite(S.name, true); } };
     const btns = d.querySelectorAll("button");
@@ -428,6 +514,7 @@ function renderLayers() {
   }
 }
 function hex(c) { return "#" + [0, 1, 2].map(k => c[k].toString(16).padStart(2, "0")).join("") + (c[3] === 255 ? "" : c[3].toString(16).padStart(2, "0")); }
+const sameColor = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 function renderSwatches() {
   const box = $("swatches"); box.innerHTML = "";
   S.palette.forEach((c, i) => {
@@ -435,27 +522,39 @@ function renderSwatches() {
     d.style.background = `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`;
     d.title = `${IDX[i]} = ${hex(c)}`;
     d.innerHTML = `<span>${IDX[i]}</span>`;
-    if (c[0] === color[0] && c[1] === color[1] && c[2] === color[2] && c[3] === color[3]) d.className = "sel";
-    d.onclick = () => setColor(c.slice());
-    d.oncontextmenu = async e => {
-      e.preventDefault();
-      if (!confirm(`Remove ${hex(c)} from the palette?`)) return;
-      const cols = S.palette.filter((_, k) => k !== i).map(hex);
-      if (!cols.length) return toast("A palette needs at least one color", true);
-      await tool_("set_palette", {sprite: S.name, colors: cols}); await loadSprite(S.name, true);
+    if (sameColor(c, color)) d.className = "sel";
+    if (sameColor(c, color2)) d.style.boxShadow = "inset 0 0 0 2px #0009, inset 0 0 0 3px #fff8";
+    d.onclick = async e => {
+      if (e.ctrlKey || e.metaKey) {
+        if (!confirm(`Remove ${hex(c)} from the palette?`)) return;
+        const cols = S.palette.filter((_, k) => k !== i).map(hex);
+        if (!cols.length) return toast("A palette needs at least one color", true);
+        await tool_("set_palette", {sprite: S.name, colors: cols}); await loadSprite(S.name, true);
+        return;
+      }
+      setColor(c.slice());
     };
+    d.oncontextmenu = e => { e.preventDefault(); setColor2(c.slice()); };
     box.appendChild(d);
   });
   if (!S.palette.length) box.innerHTML = "<div class='kbd' style='grid-column:1/-1;aspect-ratio:auto'>No palette. Pick colors above and press ＋ add.</div>";
 }
+function paintSwatch(el, c) { el.querySelector("i").style.background = `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`; }
 function setColor(c) {
   color = c;
-  $("curSw").style.background = `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`;
-  $("curHex").textContent = hex(c);
+  paintSwatch($("curSw"), c);
+  $("curHex").textContent = hex(c) + "  ·  2nd " + hex(color2);
   $("colorInput").value = hex([c[0], c[1], c[2], 255]);
   $("alpha").value = c[3];
   if (tool === "eraser" || tool === "picker") tool = "pencil";
   if (S) { renderSwatches(); render(); }
+}
+function setColor2(c) {
+  color2 = c;
+  paintSwatch($("curSw2"), c);
+  $("colorInput2").value = hex([c[0], c[1], c[2], 255]);
+  $("curHex").textContent = hex(color) + "  ·  2nd " + hex(c);
+  if (S) renderSwatches();
 }
 function renderActivity(list) {
   const box = $("activity");
@@ -480,6 +579,7 @@ function restartPreview() {
   pvFrame = Math.min(pvFrame, S.frames.length - 1);
   const pv = $("preview"), s = Math.max(1, Math.floor(160 / Math.max(S.width, S.height)));
   pv.width = S.width * s; pv.height = S.height * s;
+  applyBackdrop(pv);
   const step = () => {
     if (!S) return;
     pvFrame = Math.min(pvFrame, S.frames.length - 1);
@@ -493,43 +593,132 @@ function restartPreview() {
   $("playBtn").textContent = playing ? "❚❚ Pause" : "▶ Play";
 }
 
+// ---------- the draggable GIF corner ----------
+let gifPath = null, gifKey = "", gifTimer = null;
+function gifQuery(names) {
+  const q = new URLSearchParams({token: TOKEN});
+  if (names.length > 1) q.set("names", names.join(","));
+  if (backdrop) q.set("bg", backdrop);
+  return q;
+}
+function updateGif() {
+  const dock = $("gifDock");
+  dock.style.display = S && gifShown ? "" : "none";
+  $("gifShow").classList.toggle("on", gifShown);
+  if (!S || !gifShown) return;
+  const key = `${S.name}|${spriteRevLoaded}|${backdrop}`;
+  if (key === gifKey) return;
+  gifKey = key; gifPath = null;
+  clearTimeout(gifTimer);
+  // wait until painting settles, then fetch the new GIF
+  gifTimer = setTimeout(() => {
+    const q = gifQuery([S.name]); q.set("rev", spriteRevLoaded);
+    const img = $("gifImg");
+    dock.classList.add("busy");
+    img.onload = () => dock.classList.remove("busy");
+    img.src = `/api/gif/${encodeURIComponent(S.name)}.gif?${q}`;
+    img.dataset.name = S.name;
+    if (NATIVE()) prepareGifFile([S.name]).then(p => { if (key === gifKey) gifPath = p; }).catch(() => {});
+  }, 350);
+}
+async function prepareGifFile(names) {
+  const r = await api("/api/gif_file", {names, background: backdrop || ""});
+  return r.path;
+}
+function wireGifDrag(img, getNames, getPath) {
+  img.addEventListener("dragstart", e => {
+    if (NATIVE()) { e.preventDefault(); return; }  // the app starts a real file drag instead (below)
+    // browser window: let the browser drag the image file; Chrome/Edge also save it to folders via DownloadURL
+    const names = getNames(); if (!names) return;
+    const fname = (names.length > 1 ? "lineup" : names[0]) + ".gif";
+    try { e.dataTransfer.setData("DownloadURL", `image/gif:${fname}:${new URL(img.src, location.href).href}`); } catch (_) {}
+  });
+  img.addEventListener("pointerdown", e => {
+    if (!NATIVE() || e.button !== 0) return;
+    // own-window app: start a real file drag from the system, so chats and folders get a .gif file
+    e.preventDefault();
+    img.draggable = false;
+    const x0 = e.clientX, y0 = e.clientY;
+    const move = async ev => {
+      if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 4) return;
+      window.removeEventListener("pointermove", move);
+      const names = getNames(); if (!names) return;
+      let path = getPath();
+      if (!path) path = await prepareGifFile(names);
+      const r = await nativeCall("drag_file", {path});
+      if (r && !r.ok) toast("Drag failed: " + r.error + ". Use copy or folder instead.", true);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", () => window.removeEventListener("pointermove", move), {once: true});
+  });
+}
+wireGifDrag($("gifImg"), () => S ? [S.name] : null, () => gifPath);
+async function copyGif(names, path) {
+  if (!NATIVE()) { toast("Copying files needs the LO PixelArt app window; drag the GIF or use folder instead.", true); return; }
+  path = path || await prepareGifFile(names);
+  const r = await nativeCall("copy_file", {path});
+  toast(r && r.ok ? "GIF copied: paste it into a chat or a folder" : "Copy failed: " + (r && r.error), !(r && r.ok));
+}
+async function revealGif(names) {
+  const path = await prepareGifFile(names);
+  await api("/api/reveal", {path});
+}
+$("gifCopy").onclick = () => S && copyGif([S.name], gifPath);
+$("gifReveal").onclick = () => S && revealGif([S.name]);
+$("gifHide").onclick = () => { gifShown = false; savePrefs(); updateGif(); };
+$("gifShow").onclick = () => { gifShown = !gifShown; savePrefs(); gifKey = ""; updateGif(); };
+function setBackdrop(on) {
+  backdrop = on ? $("bdColor").value : null;
+  $("bdOn").checked = !!backdrop;
+  savePrefs(); gifKey = "";
+  if (S) { render(true); updateGif(); }
+  if (lineupOpen) lineupDraw(true);
+}
+$("bdOn").onchange = () => setBackdrop($("bdOn").checked);
+$("bdColor").oninput = () => setBackdrop(true);
+$("bdOn").checked = !!backdrop;
+
 // ---------- drawing ----------
 function cellAt(e) {
   const r = $("view").getBoundingClientRect();
   return {x: Math.floor((e.clientX - r.left) / zoom), y: Math.floor((e.clientY - r.top) / zoom)};
 }
-function put(buf, x, y, c) {
-  const W = S.width, H = S.height;
-  const pts = [[x, y]];
-  if (mirX) pts.push([W - 1 - x, y]);
-  if (mirY) pts.push([x, H - 1 - y]);
-  if (mirX && mirY) pts.push([W - 1 - x, H - 1 - y]);
-  for (const [px, py] of pts) {
-    if (px < 0 || py < 0 || px >= W || py >= H) continue;
-    const i = (py * W + px) * 4; buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2]; buf[i + 3] = c[3];
+function put1(buf, px, py, c) {
+  if (px < 0 || py < 0 || px >= S.width || py >= S.height) return;
+  if (sel && (px < sel.x || py < sel.y || px >= sel.x + sel.w || py >= sel.y + sel.h)) return;
+  const i = (py * S.width + px) * 4; buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2]; buf[i + 3] = c[3];
+}
+function put(buf, x, y, c, size) {
+  const W = S.width, H = S.height, b = size || 1, o = Math.floor((b - 1) / 2);
+  for (let dy = 0; dy < b; dy++) for (let dx = 0; dx < b; dx++) {
+    const px = x - o + dx, py = y - o + dy;
+    put1(buf, px, py, c);
+    if (mirX) put1(buf, W - 1 - px, py, c);
+    if (mirY) put1(buf, px, H - 1 - py, c);
+    if (mirX && mirY) put1(buf, W - 1 - px, H - 1 - py, c);
   }
 }
-function line(buf, x0, y0, x1, y1, c) {
+function line(buf, x0, y0, x1, y1, c, size) {
   const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
   let err = dx + dy;
   for (;;) {
-    put(buf, x0, y0, c);
+    put(buf, x0, y0, c, size);
     if (x0 === x1 && y0 === y1) break;
     const e2 = 2 * err;
     if (e2 >= dy) { err += dy; x0 += sx; }
     if (e2 <= dx) { err += dx; y0 += sy; }
   }
 }
-function rect(buf, x, y, w, h, c, fill) {
+function rect(buf, x, y, w, h, c, fill, size) {
   for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++)
-    if (fill || yy === y || yy === y + h - 1 || xx === x || xx === x + w - 1) put(buf, xx, yy, c);
+    if (fill || yy === y || yy === y + h - 1 || xx === x || xx === x + w - 1) put(buf, xx, yy, c, size);
 }
-function ellipse(buf, x, y, w, h, c, fill) {
+function ellipse(buf, x, y, w, h, c, fill, size) {
   const cx = x + (w - 1) / 2, cy = y + (h - 1) / 2, rx = w / 2, ry = h / 2, lim = 1 + 0.5 / Math.max(rx, ry);
   const inside = (xx, yy) => { if (xx < x || yy < y || xx >= x + w || yy >= y + h) return false; const nx = (xx - cx) / rx, ny = (yy - cy) / ry; return nx * nx + ny * ny <= lim; };
   for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
     if (!inside(xx, yy)) continue;
-    if (fill || !inside(xx + 1, yy) || !inside(xx - 1, yy) || !inside(xx, yy + 1) || !inside(xx, yy - 1)) put(buf, xx, yy, c);
+    if (fill || !inside(xx + 1, yy) || !inside(xx - 1, yy) || !inside(xx, yy + 1) || !inside(xx, yy - 1)) put(buf, xx, yy, c, size);
   }
 }
 function floodFill(buf, x, y, c) {
@@ -543,17 +732,18 @@ function floodFill(buf, x, y, c) {
     const [px, py] = stack.pop();
     if (px < 0 || py < 0 || px >= W || py >= H || seen[py * W + px]) continue;
     seen[py * W + px] = 1;
+    if (sel && (px < sel.x || py < sel.y || px >= sel.x + sel.w || py >= sel.y + sel.h)) continue;
     if (!same((py * W + px) * 4)) continue;
     pts.push([px, py]);
     stack.push([px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1]);
   }
-  for (const [px, py] of pts) put(buf, px, py, c);
+  for (const [px, py] of pts) put(buf, px, py, c, 1);
 }
-function pick(x, y) {
+function pick(x, y, second) {
   if (x < 0 || y < 0 || x >= S.width || y >= S.height) return;
   const px = composite(cur.frame), i = (y * S.width + x) * 4;
-  if (px[i + 3] === 0) { tool = "eraser"; render(); return; }
-  setColor([px[i], px[i + 1], px[i + 2], px[i + 3]]);
+  const c = px[i + 3] === 0 ? [0, 0, 0, 0] : [px[i], px[i + 1], px[i + 2], px[i + 3]];
+  if (second) setColor2(c); else { const keep = tool; setColor(c); if (keep === "picker") tool = "picker"; render(); }
 }
 function shapeBox(a, b, square) {
   let w = Math.abs(b.x - a.x) + 1, h = Math.abs(b.y - a.y) + 1;
@@ -561,68 +751,261 @@ function shapeBox(a, b, square) {
   const x = b.x >= a.x ? a.x : a.x - w + 1, y = b.y >= a.y ? a.y : a.y - h + 1;
   return {x, y, w, h};
 }
+function snapLine(a, b) {
+  let dx = b.x - a.x, dy = b.y - a.y;
+  if (Math.abs(dx) > 2 * Math.abs(dy)) dy = 0;
+  else if (Math.abs(dy) > 2 * Math.abs(dx)) dx = 0;
+  else { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = Math.sign(dx) * m; dy = Math.sign(dy) * m; }
+  return {x: a.x + dx, y: a.y + dy};
+}
+// selection helpers
+function region() { return sel ? {...sel} : {x: 0, y: 0, w: S.width, h: S.height}; }
+function extract(buf, r) {
+  const out = new Uint8ClampedArray(r.w * r.h * 4);
+  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
+    const sx = r.x + x, sy = r.y + y;
+    if (sx < 0 || sy < 0 || sx >= S.width || sy >= S.height) continue;
+    const i = (sy * S.width + sx) * 4, o = (y * r.w + x) * 4;
+    out[o] = buf[i]; out[o + 1] = buf[i + 1]; out[o + 2] = buf[i + 2]; out[o + 3] = buf[i + 3];
+  }
+  return out;
+}
+function clearRegion(buf, r) {
+  for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+    if (x < 0 || y < 0 || x >= S.width || y >= S.height) continue;
+    buf.fill(0, (y * S.width + x) * 4, (y * S.width + x) * 4 + 4);
+  }
+}
+function pasteInto(buf, f) {
+  // f: {buf, w, h, x, y}; transparent pixels keep what is below (like Aseprite)
+  for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+    const tx = f.x + x, ty = f.y + y;
+    if (tx < 0 || ty < 0 || tx >= S.width || ty >= S.height) continue;
+    const s = (y * f.w + x) * 4; if (!f.buf[s + 3]) continue;
+    const d = (ty * S.width + tx) * 4;
+    buf[d] = f.buf[s]; buf[d + 1] = f.buf[s + 1]; buf[d + 2] = f.buf[s + 2]; buf[d + 3] = f.buf[s + 3];
+  }
+}
+function flipBuf(b, w, h, horiz) {
+  const out = new Uint8ClampedArray(b.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const sx = horiz ? w - 1 - x : x, sy = horiz ? y : h - 1 - y;
+    out.set(b.subarray((sy * w + sx) * 4, (sy * w + sx) * 4 + 4), (y * w + x) * 4);
+  }
+  return out;
+}
 function paintStroke(p, shift) {
-  const c = tool === "eraser" ? [0, 0, 0, 0] : color;
-  if (tool === "pencil" || tool === "eraser") { line(stroke.work, stroke.last.x, stroke.last.y, p.x, p.y, c); stroke.last = p; }
+  const c = stroke.color;
+  if (tool === "pencil" || tool === "eraser") { line(stroke.work, stroke.last.x, stroke.last.y, p.x, p.y, c, brush); stroke.last = p; }
   else if (tool === "line" || tool === "rect" || tool === "ellipse") {
     stroke.work.set(stroke.before);
-    if (tool === "line") line(stroke.work, stroke.start.x, stroke.start.y, p.x, p.y, c);
-    else { const b = shapeBox(stroke.start, p, shift); (tool === "rect" ? rect : ellipse)(stroke.work, b.x, b.y, b.w, b.h, c, filled); }
+    if (tool === "line") { const q = shift ? snapLine(stroke.start, p) : p; line(stroke.work, stroke.start.x, stroke.start.y, q.x, q.y, c, brush); }
+    else { const b = shapeBox(stroke.start, p, shift); (tool === "rect" ? rect : ellipse)(stroke.work, b.x, b.y, b.w, b.h, c, filled, brush); }
+  } else if (tool === "move") {
+    const dx = p.x - stroke.start.x, dy = p.y - stroke.start.y;
+    stroke.work.set(stroke.base);
+    pasteInto(stroke.work, {buf: stroke.lifted, w: stroke.r.w, h: stroke.r.h, x: stroke.r.x + dx, y: stroke.r.y + dy});
+    stroke.selBox = stroke.hadSel ? {x: stroke.r.x + dx, y: stroke.r.y + dy, w: stroke.r.w, h: stroke.r.h} : null;
   }
   drawView();
 }
-const view = $("view");
+const view = $("view"), stage = $("stage");
 view.addEventListener("contextmenu", e => e.preventDefault());
-view.addEventListener("pointerdown", e => {
+stage.addEventListener("pointerdown", e => {
   if (!S) return;
+  if (e.button === 1 || tool === "hand" || spaceDown) {
+    e.preventDefault();
+    pan = {x: e.clientX, y: e.clientY, sl: stage.scrollLeft, st: stage.scrollTop};
+    stage.setPointerCapture(e.pointerId);
+    return;
+  }
+  if (e.target !== view) { if (tool === "marquee" && sel) { sel = null; drawView(); } return; }
   const p = cellAt(e);
-  if (e.button === 2 || tool === "picker" || e.altKey) { pick(p.x, p.y); return; }
-  if (e.button !== 0) return;
+  const right = e.button === 2;
+  if (e.button !== 0 && !right) return;
+  if (floating) {
+    if (p.x >= floating.x && p.y >= floating.y && p.x < floating.x + floating.w && p.y < floating.y + floating.h) {
+      floating.drag = {sx: p.x, sy: p.y, ox: floating.x, oy: floating.y};
+      view.setPointerCapture(e.pointerId);
+    } else dropFloating();
+    return;
+  }
+  if (tool === "picker" || e.altKey) { pick(p.x, p.y, right); return; }
+  if (tool === "marquee") {
+    stroke = {kind: "marquee", start: p, frame: cur.frame, layer: cur.layer, work: S.frames[cur.frame].cels[cur.layer]};
+    sel = {x: p.x, y: p.y, w: 1, h: 1}; view.setPointerCapture(e.pointerId); drawView(); return;
+  }
   const L = S.layers[cur.layer];
   if (!L.visible) toast(`Layer "${L.name}" is hidden`, true);
   const cel = S.frames[cur.frame].cels[cur.layer];
-  stroke = {before: cel.slice(), work: cel.slice(), start: p, last: p, frame: cur.frame, layer: cur.layer};
+  const c = tool === "eraser" ? [0, 0, 0, 0] : (right ? color2 : color);
+  stroke = {before: cel.slice(), work: cel.slice(), start: p, last: p, frame: cur.frame, layer: cur.layer, color: c};
   if (tool === "fill") {
-    if (p.x >= 0 && p.y >= 0 && p.x < S.width && p.y < S.height) floodFill(stroke.work, p.x, p.y, color);
+    if (p.x >= 0 && p.y >= 0 && p.x < S.width && p.y < S.height) floodFill(stroke.work, p.x, p.y, c);
     commit(); return;
   }
+  if (tool === "move") {
+    const r = region();
+    stroke.r = r; stroke.hadSel = !!sel; stroke.lifted = extract(cel, r);
+    stroke.base = cel.slice(); clearRegion(stroke.base, r);
+    const keepSel = sel; sel = null;  // painting is clipped to the selection; moving is not
+    stroke.restoreSel = keepSel;
+  }
+  if ((tool === "pencil" || tool === "eraser") && e.shiftKey && lastPt) stroke.last = lastPt;
   view.setPointerCapture(e.pointerId);
   paintStroke(p, e.shiftKey);
 });
-view.addEventListener("pointermove", e => {
+stage.addEventListener("pointermove", e => {
+  if (pan) { stage.scrollLeft = pan.sl - (e.clientX - pan.x); stage.scrollTop = pan.st - (e.clientY - pan.y); return; }
   if (!S) return;
   const p = cellAt(e);
   const inside = p.x >= 0 && p.y >= 0 && p.x < S.width && p.y < S.height;
-  $("coords").textContent = inside ? `${p.x}, ${p.y}` : "";
+  $("coords").textContent = inside ? `${p.x}, ${p.y}` + (sel ? `  ·  selection ${sel.w}×${sel.h}` : "") : "";
+  if (floating && floating.drag) {
+    floating.x = floating.drag.ox + p.x - floating.drag.sx; floating.y = floating.drag.oy + p.y - floating.drag.sy; drawView(); return;
+  }
+  if (stroke && stroke.kind === "marquee") {
+    const cx = q => Math.max(0, Math.min(S.width - 1, q.x)), cy = q => Math.max(0, Math.min(S.height - 1, q.y));
+    const b = shapeBox({x: cx(stroke.start), y: cy(stroke.start)}, {x: cx(p), y: cy(p)}, e.shiftKey);
+    sel = b; drawView(); return;
+  }
   if (stroke) { paintStroke(p, e.shiftKey); return; }
   const nh = inside ? p : null;
   if (JSON.stringify(nh) !== JSON.stringify(hover)) { hover = nh; drawView(); }
 });
-view.addEventListener("pointerup", () => { if (stroke) commit(); });
+stage.addEventListener("pointerup", () => {
+  if (pan) { pan = null; return; }
+  if (floating && floating.drag) { floating.drag = null; return; }
+  if (stroke && stroke.kind === "marquee") {
+    stroke = null;
+    if (sel && sel.w * sel.h <= 1) sel = null;
+    drawView(); return;
+  }
+  if (stroke) {
+    if (stroke.r) sel = stroke.hadSel ? (stroke.selBox || stroke.restoreSel) : null;
+    if (tool === "pencil" || tool === "eraser") lastPt = stroke.last;
+    commit();
+  }
+});
 view.addEventListener("pointerleave", () => { if (!stroke && hover) { hover = null; drawView(); } $("coords").textContent = ""; });
 async function commit() {
   const s = stroke; stroke = null;
+  await commitBuffer(s.frame, s.layer, s.before, s.work);
+}
+async function commitBuffer(frame, layer, before, work) {
   let changed = false;
-  for (let i = 0; i < s.work.length; i++) if (s.work[i] !== s.before[i]) { changed = true; break; }
+  for (let i = 0; i < work.length; i++) if (work[i] !== before[i]) { changed = true; break; }
   if (!changed) { drawView(); return; }
-  S.frames[s.frame].cels[s.layer] = s.work;
+  S.frames[frame].cels[layer] = work;
   S.canUndo = true; S.canRedo = false;
-  render(); updateThumb(s.frame);
+  render(); updateThumb(frame);
   pending++;
   try {
-    const r = await api("/api/cel", {sprite: S.name, frame: s.frame, layer: s.layer, data: bytesToB64(s.work)});
+    const r = await api("/api/cel", {sprite: S.name, frame, layer, data: bytesToB64(work)});
     spriteRevLoaded = r.rev;
+    updateGif();
   } catch (e) { toast("Could not save: " + e.message, true); await loadSprite(S.name, true); }
   finally { pending--; }
 }
+function editRegion(fn) {
+  // apply fn(buffer, region) to the current cel as one undo step
+  if (!S) return;
+  const cel = S.frames[cur.frame].cels[cur.layer], work = cel.slice(), r = region();
+  fn(work, r);
+  commitBuffer(cur.frame, cur.layer, cel.slice(), work);
+}
+function flip(horiz) {
+  if (floating) { floating.buf = flipBuf(floating.buf, floating.w, floating.h, horiz); drawView(); return; }
+  editRegion((w, r) => { const piece = flipBuf(extract(w, r), r.w, r.h, horiz); clearRegion(w, r); const keep = sel; sel = null; pasteInto(w, {buf: piece, ...r}); sel = keep; });
+}
+function dropFloating() {
+  if (!floating) return;
+  const f = floating; floating = null;
+  const cel = S.frames[f.frame].cels[f.layer], work = cel.slice();
+  sel = null; pasteInto(work, f); sel = {x: f.x, y: f.y, w: f.w, h: f.h};
+  commitBuffer(f.frame, f.layer, cel.slice(), work);
+}
+function copySel(cut) {
+  if (!S) return;
+  const r = region(), cel = S.frames[cur.frame].cels[cur.layer];
+  clip = {buf: extract(cel, r), w: r.w, h: r.h, x: r.x, y: r.y};
+  copyToSystem(clip);
+  if (cut) editRegion((w, r2) => clearRegion(w, r2));
+  toast(cut ? "Cut" : "Copied" + (sel ? " selection" : " layer"));
+}
+async function copyToSystem(c) {
+  // also put a PNG on the system clipboard so it pastes into Aseprite, chats, docs...
+  try {
+    const cv = document.createElement("canvas"); cv.width = c.w; cv.height = c.h;
+    cv.getContext("2d").putImageData(new ImageData(c.buf.slice(), c.w, c.h), 0, 0);
+    if (NATIVE()) {
+      await nativeCall("copy_png", {data: cv.toDataURL("image/png").split(",")[1]});
+    } else if (navigator.clipboard && window.ClipboardItem) {
+      const blob = await new Promise(r => cv.toBlob(r, "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({"image/png": blob})]);
+    }
+  } catch (_) {}
+}
+let lastSystemCopy = 0, pasteHandled = 0;
+async function imageToFloating(blob) {
+  const img = await createImageBitmap(blob);
+  // our own copy round-trips through the clipboard as a PNG of the same size: keep the exact pixels and spot
+  if (clip && img.width === clip.w && img.height === clip.h) { startFloating(clip); return; }
+  const cv = document.createElement("canvas"); cv.width = img.width; cv.height = img.height;
+  const g = cv.getContext("2d"); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, img.width, img.height).data;
+  startFloating({buf: new Uint8ClampedArray(d), w: img.width, h: img.height, x: 0, y: 0});
+}
+function startFloating(c) {
+  if (!S) return;
+  if (floating) dropFloating();
+  const r = sel || {x: c.x, y: c.y};
+  floating = {buf: c.buf.slice(), w: c.w, h: c.h, x: Math.min(r.x, Math.max(0, S.width - c.w)), y: Math.min(r.y, Math.max(0, S.height - c.h)), frame: cur.frame, layer: cur.layer};
+  if (tool !== "move" && tool !== "marquee") tool = "move";
+  render();
+  toast("Pasted: drag it into place, Enter to drop, Esc to cancel");
+}
+document.addEventListener("paste", async e => {
+  if (e.target.matches && e.target.matches("input,textarea")) return;
+  e.preventDefault();
+  pasteHandled = Date.now();
+  const item = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.type.startsWith("image/"));
+  if (item) await imageToFloating(item.getAsFile());
+  else if (clip) startFloating(clip);
+  else toast("Nothing to paste", true);
+});
+async function pasteFallback() {
+  // Ctrl/Cmd+V when the window sent no paste event: ask the app for the clipboard image
+  await new Promise(r => setTimeout(r, 120));
+  if (Date.now() - pasteHandled < 400) return;
+  pasteHandled = Date.now();
+  if (NATIVE()) {
+    try {
+      const b64 = (await nativeCall("read_png")).data;
+      if (b64) { await imageToFloating(await (await fetch("data:image/png;base64," + b64)).blob()); return; }
+    } catch (_) {}
+  }
+  if (clip) startFloating(clip); else toast("Nothing to paste", true);
+}
+
+// drop a PNG/GIF file (or an image from another app) on the canvas to paste it
+stage.addEventListener("dragover", e => { if (S && [...e.dataTransfer.types].some(t => t === "Files")) e.preventDefault(); });
+stage.addEventListener("drop", async e => {
+  if (!S) return;
+  const f = [...e.dataTransfer.files].find(f => f.type.startsWith("image/"));
+  if (!f) return;
+  e.preventDefault();
+  try { await imageToFloating(f); } catch (err) { toast("Could not read that image: " + err.message, true); }
+});
 
 // ---------- commands ----------
 async function act(name, args, after) {
   if (!S) return;
+  if (floating) dropFloating();
   try { await tool_(name, Object.assign({sprite: S.name}, args)); if (after) after(); await loadSprite(S.name, true); render(true); }
   catch (e) { /* toast shown */ }
 }
-$("btnUndo").onclick = () => act("undo", {});
+$("btnUndo").onclick = () => { if (floating) { floating = null; drawView(); return; } act("undo", {}); };
 $("btnRedo").onclick = () => act("redo", {});
 $("fAdd").onclick = () => act("add_frame", {at: cur.frame + 1}, () => cur.frame++);
 $("fDup").onclick = () => act("add_frame", {copy_from: cur.frame, at: cur.frame + 1}, () => cur.frame++);
@@ -631,27 +1014,41 @@ $("fLeft").onclick = () => { if (S && cur.frame > 0) act("move_frame", {frame: c
 $("fRight").onclick = () => { if (S && cur.frame < S.frames.length - 1) act("move_frame", {frame: cur.frame, to: cur.frame + 1}, () => cur.frame++); };
 $("fDur").onchange = () => { const v = parseInt($("fDur").value); if (v > 0) act("set_frame_duration", {frame: cur.frame, duration_ms: v}); };
 $("fDurAll").onclick = () => { const v = parseInt($("fDur").value); if (v > 0) act("set_frame_duration", {all_frames: true, duration_ms: v}); };
-$("lAdd").onclick = () => {
+function newLayer() {
   if (!S) return;
   let n = S.layers.length + 1; while (S.layers.some(l => l.name === "Layer " + n)) n++;
   act("add_layer", {name: "Layer " + n, at: cur.layer + 1}, () => cur.layer++);
-};
+}
+$("lAdd").onclick = newLayer;
 $("palAdd").onclick = () => { if (S) act("set_palette", {colors: S.palette.map(hex).concat([hex(color)])}); };
 $("spriteSel").onchange = e => { if (e.target.value) loadSprite(e.target.value); };
 $("zoomIn").onclick = () => setZoom(zoom + (zoom < 8 ? 1 : 4));
 $("zoomOut").onclick = () => setZoom(zoom - (zoom <= 8 ? 1 : 4));
 function setZoom(z) { zoom = Math.max(1, Math.min(64, z)); if (S) render(); }
-$("stage").addEventListener("wheel", e => { if (!S) return; e.preventDefault(); setZoom(zoom + (e.deltaY < 0 ? 1 : -1) * (zoom < 8 ? 1 : 2)); }, {passive: false});
-document.querySelectorAll("#tools [data-tool]").forEach(b => b.onclick = () => { tool = b.dataset.tool; render(); });
+stage.addEventListener("wheel", e => {
+  if (!S) return;
+  if (e.ctrlKey || e.metaKey || !e.shiftKey) { e.preventDefault(); setZoom(zoom + (e.deltaY < 0 ? 1 : -1) * (zoom < 8 ? 1 : 2)); }
+}, {passive: false});
+function setTool(t) {
+  if (floating && t !== "move") dropFloating();
+  tool = t; render();
+}
+document.querySelectorAll("#tools [data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
 $("tFilled").onclick = () => { filled = !filled; render(); };
 $("tMirX").onclick = () => { mirX = !mirX; render(); };
 $("tMirY").onclick = () => { mirY = !mirY; render(); };
 $("tGrid").onclick = () => { showGrid = !showGrid; render(); };
 $("tOnion").onclick = () => { onion = !onion; render(); };
+$("brush").onchange = () => { brush = Math.max(1, Math.min(32, parseInt($("brush").value) || 1)); render(); };
 $("playBtn").onclick = () => { playing = !playing; if (S) restartPreview(); };
-$("colorInput").oninput = e => { const h = e.target.value; setColor([parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), +$("alpha").value]); };
+const fromHex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+$("colorInput").oninput = e => setColor([...fromHex(e.target.value), +$("alpha").value]);
+$("colorInput2").oninput = e => setColor2([...fromHex(e.target.value), 255]);
 $("alpha").oninput = e => setColor([color[0], color[1], color[2], +e.target.value]);
-$("btnRef").onclick = $("refOpen").onclick = () => window.open("/reference", "pixelart_reference", "width=1300,height=900");
+function swapColors() { const a = color, b = color2; color2 = a; setColor2(a); setColor(b); }
+$("swapColors").onclick = swapColors;
+const openRef = name => api("/api/open", {page: "reference", ref: name || ""}).catch(e => toast(e.message, true));
+$("btnRef").onclick = $("refOpen").onclick = () => openRef();
 $("refSel").onchange = showRef;
 function showRef() {
   const n = $("refSel").value, img = $("refimg");
@@ -659,18 +1056,21 @@ function showRef() {
   img.src = `/api/reference?name=${encodeURIComponent(n)}&token=${TOKEN}&t=${Date.now()}`;
   img.style.display = "block";
 }
-$("refimg").onclick = () => window.open("/reference#" + encodeURIComponent($("refSel").value), "pixelart_reference", "width=1300,height=900");
+$("refimg").onclick = () => openRef($("refSel").value);
 
 // ---------- modals ----------
 function modal(html, onOk) {
   $("modalBox").innerHTML = html;
   $("modal").classList.add("show");
-  const close = () => $("modal").classList.remove("show");
+  const close = () => { $("modal").classList.remove("show"); if (modalOnClose) { const f = modalOnClose; modalOnClose = null; f(); } };
   const ok = $("modalBox").querySelector("[data-ok]"), cancel = $("modalBox").querySelector("[data-cancel]");
   if (cancel) cancel.onclick = close;
   if (ok) ok.onclick = async () => { ok.disabled = true; try { if (await onOk() !== false) close(); } catch (e) { toast(e.message, true); } ok.disabled = false; };
   const first = $("modalBox").querySelector("input,select"); if (first) first.focus();
+  return close;
 }
+let modalOnClose = null;
+function closeModal() { $("modal").classList.remove("show"); if (modalOnClose) { const f = modalOnClose; modalOnClose = null; f(); } }
 function openNew() {
   modal(`<h2>New sprite</h2>
     <div class="row"><label>Name</label><input type="text" id="nName" value="spr_new" style="flex:1"></div>
@@ -685,8 +1085,16 @@ function openNew() {
         frame_duration_ms: +$("nD").value, palette: $("nP").value || undefined});
       await loadSprite(name);
     });
+  // saved project palettes too
+  tool_("list_palettes", {}).then(t => {
+    const m = t.split("Saved project palettes:")[1]; if (!m) return;
+    const names = m.trim().split("\n").map(l => l.split(" - ")[0]).filter(Boolean);
+    const sel_ = $("nP"); if (!sel_) return;
+    sel_.insertAdjacentHTML("beforeend", `<optgroup label="Saved">${names.map(n => `<option>${esc(n)}</option>`).join("")}</optgroup>`);
+  }).catch(() => {});
 }
 $("btnNew").onclick = openNew;
+$("emptyNew").onclick = openNew;
 $("btnResize").onclick = () => {
   if (!S) return;
   modal(`<h2>Canvas size</h2>
@@ -698,63 +1106,201 @@ $("btnResize").onclick = () => {
 };
 $("btnDelSprite").onclick = async () => {
   if (!S || !confirm(`Delete sprite "${S.name}" from the studio? Exported files stay where they are.`)) return;
-  await api("/api/sprite_delete", {name: S.name}); S = null; render();
+  await api("/api/sprite_delete", {name: S.name}); S = null; render(); updateGif();
 };
-$("btnExport").onclick = () => {
+function openExport() {
   if (!S) return;
+  if (floating) dropFloating();
   const multi = S.frames.length > 1;
   const f = [["strip", "PNG strip (&lt;name&gt;_stripN.png) for GameMaker", multi], ["png", "Single PNG (frame 0)", !multi], ["sheet", "Sprite sheet + JSON", false],
-             ["frames", "One PNG per frame", false], ["aseprite", ".aseprite file (layers kept)", true]];
+             ["frames", "One PNG per frame", false], ["gif", "Animated GIF", false], ["aseprite", ".aseprite file (layers kept)", true]];
   modal(`<h2>Export ${esc(S.name)}</h2>${f.map(([k, l, on]) => `<div class="row"><label style="width:auto"><input type="checkbox" data-fmt="${k}" ${on ? "checked" : ""}> ${l}</label></div>`).join("")}
+    <div class="row"><label>Frame names</label><input type="text" id="eFN" value="{name}_{n:03}" style="width:140px"> <span class="kbd">from</span> <input type="number" id="eFS" value="1" min="0"></div>
+    <div class="row"><label></label><label class="kbd" style="width:auto"><input type="checkbox" id="eFF" checked> in a &lt;name&gt;_frames folder</label></div>
     <div class="row"><label>Scale</label><input type="number" id="eS" value="1" min="1" max="16"> <span class="kbd">keep 1 for GameMaker</span></div>
+    <div class="kbd">Frame names: {name} = sprite name, {n:03} = 001, 002… (for one-PNG-per-frame). GIFs use the backdrop color when it is on.</div>
     <div class="btns"><button data-cancel>Close</button><button class="primary" data-ok>Export</button></div>`,
     async () => {
       const formats = [...document.querySelectorAll("[data-fmt]")].filter(c => c.checked).map(c => c.dataset.fmt);
       if (!formats.length) { toast("Pick at least one format", true); return false; }
-      const text = await tool_("export", {sprite: S.name, formats, scale: +$("eS").value});
-      modal(`<h2>Exported</h2><pre>${esc(text)}</pre><div class="btns"><button class="primary" data-cancel>OK</button></div>`);
+      const text = await tool_("export", {sprite: S.name, formats, scale: +$("eS").value, frame_name: $("eFN").value.trim() || undefined,
+        first_number: +$("eFS").value, frames_folder: $("eFF").checked, gif_background: backdrop || undefined});
+      modal(`<h2>Exported</h2><pre>${esc(text)}</pre><div class="btns"><button id="eReveal">Show folder</button><button class="primary" data-cancel>OK</button></div>`);
+      const first = (text.split("\n")[1] || "").trim();
+      $("eReveal").onclick = () => api("/api/reveal", {path: first}).catch(e => toast(e.message, true));
       return false;
     });
-};
-
+}
+$("btnExport").onclick = openExport;
 $("btnQuit").onclick = async () => {
-  if (!confirm("Quit PixelArt Studio? Your sprites are saved. AI apps keep working and you can reopen the studio any time.")) return;
+  if (!confirm("Quit LO PixelArt? Your sprites are saved. AI apps keep working and you can reopen the studio any time.")) return;
   try { await api("/api/quit", {}); } catch (e) {}
-  document.body.innerHTML = "<div style='display:flex;height:100vh;align-items:center;justify-content:center;color:#9a9aa8'>PixelArt Studio has quit. You can close this window.</div>";
+  document.body.innerHTML = "<div style='display:flex;height:100vh;align-items:center;justify-content:center;color:#9a9aa8'>LO PixelArt has quit. You can close this window.</div>";
   setTimeout(() => window.close(), 300);
 };
 
-// ---------- keyboard ----------
+// ---------- line-up: several sprites playing side by side ----------
+let lineupOpen = false, lineupData = {}, lineupTimer = null, lineupRevs = {};
+function openLineup() {
+  if (!lineupPicks.length && S) {
+    // guess the set: spr_orc_walk_down -> every spr_orc_walk_* sprite
+    const base = S.name.replace(/_(up|down|left|right|n|s|e|w)$/i, "");
+    lineupPicks = base !== S.name ? allNames.filter(n => n.startsWith(base + "_")).slice(0, 8) : [S.name];
+  }
+  modal(`<h2>Line-up</h2><div class="lineup">
+      <div class="kbd">Pick the sprites to play side by side, e.g. all four walk directions.</div>
+      <div class="picks" id="luPicks">${allNames.map(n => `<label class="kbd" style="width:auto"><input type="checkbox" value="${esc(n)}" ${lineupPicks.includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>
+      <div class="row"><label>Zoom</label><input type="range" id="luZoom" min="1" max="12" value="${prefs.luZoom || 4}" style="flex:1"><span class="kbd">backdrop from the Animation panel</span></div>
+      <canvas id="luCanvas" width="10" height="10"></canvas>
+      <div class="gifdock" style="position:static;align-self:center;box-shadow:none">
+        <div class="pic"><img id="luGif" alt="line-up GIF" draggable="true" title="Drag the line-up GIF out"></div>
+        <div class="cap"><span>⇱ drag GIF</span><button id="luCopy">copy</button><button id="luReveal">folder</button></div>
+      </div>
+    </div><div class="btns"><button class="primary" data-cancel>Close</button></div>`);
+  $("modalBox").style.maxWidth = "min(1100px, 94vw)";
+  lineupOpen = true;
+  modalOnClose = () => { lineupOpen = false; clearTimeout(lineupTimer); $("modalBox").style.maxWidth = ""; };
+  $("luPicks").onchange = () => { lineupPicks = [...$("luPicks").querySelectorAll("input:checked")].map(i => i.value); savePrefs(); lineupLoad(); };
+  $("luZoom").oninput = () => { prefs.luZoom = +$("luZoom").value; lineupDraw(true); };
+  $("luCopy").onclick = () => lineupPicks.length && copyGif(lineupPicks);
+  $("luReveal").onclick = () => lineupPicks.length && revealGif(lineupPicks);
+  lineupLoad();
+}
+async function lineupLoad() {
+  lineupData = {};
+  for (const n of lineupPicks) {
+    try { const j = await api("/api/sprite?name=" + encodeURIComponent(n)); j.frames.forEach(f => f.cels = f.cels.map(b64ToBytes)); lineupData[n] = j; lineupRevs[n] = j.rev; } catch (_) {}
+  }
+  lineupDraw(true);
+}
+function lineupRefresh(st) {
+  if (lineupPicks.some(n => { const m = st.sprites.find(s => s.name === n); return m && m.rev !== lineupRevs[n]; })) lineupLoad();
+}
+function lineupDraw(restart) {
+  if (!lineupOpen) return;
+  const cv = $("luCanvas"); if (!cv) return;
+  const sps = lineupPicks.map(n => lineupData[n]).filter(Boolean);
+  const img = $("luGif");
+  if (restart) {
+    if (sps.length) {
+      const q = gifQuery(sps.map(s => s.name)); q.set("rev", sps.map(s => s.rev).join("."));
+      img.src = `/api/gif/${sps.length > 1 ? "lineup" : encodeURIComponent(sps[0].name)}.gif?${q}`;
+      if (!img.dataset.wired) { img.dataset.wired = 1; wireGifDrag(img, () => lineupPicks.length ? lineupPicks : null, () => null); }
+    } else img.removeAttribute("src");
+  }
+  clearTimeout(lineupTimer);
+  if (!sps.length) { cv.width = 10; cv.height = 10; return; }
+  const z = +$("luZoom").value, gap = 6;
+  const W = gap + sps.reduce((a, s) => a + s.width * z + gap, 0), H = gap * 2 + Math.max(...sps.map(s => s.height * z));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  applyBackdrop(cv, "16px 16px");
+  const g = cv.getContext("2d"); g.imageSmoothingEnabled = false; g.clearRect(0, 0, W, H);
+  const t = performance.now();
+  let x = gap;
+  for (const sp of sps) {
+    const loop = sp.frames.reduce((a, f) => a + f.duration, 0);
+    let tt = t % loop, fi = 0;
+    while (tt >= sp.frames[fi].duration) { tt -= sp.frames[fi].duration; fi++; }
+    const c = document.createElement("canvas"); c.width = sp.width; c.height = sp.height;
+    c.getContext("2d").putImageData(new ImageData(compositeOf(sp, fi), sp.width, sp.height), 0, 0);
+    g.drawImage(c, x, H - gap - sp.height * z, sp.width * z, sp.height * z);
+    x += sp.width * z + gap;
+  }
+  lineupTimer = setTimeout(() => lineupDraw(false), 40);
+}
+$("btnLineup").onclick = openLineup;
+
+// ---------- keyboard (Aseprite-style) ----------
+const KEYS = [
+  ["B", "Pencil"], ["E", "Eraser"], ["G", "Paint bucket"], ["I", "Eyedropper (or Alt+click)"],
+  ["L", "Line (Shift snaps angle)"], ["U", "Rectangle, again: filled"], ["Shift+U", "Ellipse, again: filled"],
+  ["M", "Rectangular marquee"], ["V", "Move selection / layer"], ["H / hold Space", "Hand (pan)"],
+  ["X", "Swap main / 2nd color"], ["Right-click", "Paint with the 2nd color"], ["Shift+click", "Line from the last point"],
+  ["[ / ]", "Brush size"], ["Ctrl+A / Ctrl+D", "Select all / deselect"], ["Ctrl+C / X / V", "Copy / cut / paste"],
+  ["Delete", "Clear selection or layer"], ["Shift+H / Shift+V", "Flip horizontally / vertically"], ["Enter / Esc", "Drop / cancel pasted pixels"],
+  ["Ctrl+Z / Ctrl+Y", "Undo / redo (also Ctrl+Shift+Z)"], ["Alt+N", "New frame (copy of this one)"], ["Alt+B", "New empty frame"],
+  ["Alt+C", "Delete frame"], ["Shift+N", "New layer"], [", . or ← →", "Previous / next frame"], ["Home / End", "First / last frame"],
+  ["↑ ↓", "Layer above / below"], ["Enter", "Play / pause the animation"], ["F3", "Onion skin"], ["Ctrl+'", "Pixel grid"],
+  ["+ / -", "Zoom in / out (also mouse wheel)"], ["1 2 3 4 5 6", "Zoom 1× 2× 4× 8× 16× 32×"], ["0", "Fit to window"],
+  ["Ctrl+N", "New sprite"], ["Ctrl+E / Ctrl+Shift+S", "Export"], ["Ctrl+S", "Save (always automatic)"], ["F1 / ?", "This list"],
+];
+function showKeys() {
+  const mod = IS_MAC ? "Cmd" : "Ctrl";
+  modal(`<h2>Keyboard shortcuts</h2><div class="keys">${KEYS.map(([k, d]) => `<b>${esc(k.replace(/Ctrl/g, mod).replace(/Alt/g, IS_MAC ? "Option" : "Alt"))}</b><span>${esc(d)}</span>`).join("")}</div>
+    <div class="kbd" style="margin-top:10px">Shortcuts follow Aseprite's defaults where it has them.</div>
+    <div class="btns"><button class="primary" data-cancel>OK</button></div>`);
+  $("modalBox").style.maxWidth = "760px";
+  modalOnClose = () => { $("modalBox").style.maxWidth = ""; };
+}
+$("btnKeys").onclick = showKeys;
 document.addEventListener("keydown", e => {
   if (e.target.matches("input,select,textarea") || $("modal").classList.contains("show")) {
-    if (e.key === "Escape") $("modal").classList.remove("show");
-    if (e.key === "Enter" && $("modal").classList.contains("show")) { const ok = $("modalBox").querySelector("[data-ok]"); if (ok) ok.click(); }
+    if (e.key === "Escape") closeModal();
+    if (e.key === "Enter" && $("modal").classList.contains("show") && !e.target.matches("textarea")) { const ok = $("modalBox").querySelector("[data-ok]"); if (ok) ok.click(); }
     return;
   }
-  const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); (e.shiftKey ? $("btnRedo") : $("btnUndo")).click(); return; }
-  if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); $("btnRedo").click(); return; }
-  if (mod) return;
-  const k = e.key;
-  const tools = {b: "pencil", e: "eraser", g: "fill", l: "line", r: "rect", o: "ellipse", i: "picker"};
-  if (tools[k.toLowerCase()]) { tool = tools[k.toLowerCase()]; render(); }
-  else if (k === "f") $("tFilled").click();
-  else if (k === "m") $("tMirX").click();
-  else if (k === "n") $("tOnion").click();
+  const mod = e.ctrlKey || e.metaKey, k = e.key, lk = k.length === 1 ? k.toLowerCase() : k, code = e.code;
+  const take = () => e.preventDefault();
+  if (mod) {
+    if (lk === "z") { take(); (e.shiftKey ? $("btnRedo") : $("btnUndo")).click(); }
+    else if (lk === "y") { take(); $("btnRedo").click(); }
+    else if (lk === "a") { take(); if (S) { sel = {x: 0, y: 0, w: S.width, h: S.height}; drawView(); } }
+    else if (lk === "d") { take(); if (floating) dropFloating(); sel = null; if (S) drawView(); }
+    else if (lk === "c") { if (!window.getSelection().toString()) { take(); copySel(false); } }
+    else if (lk === "x") { take(); copySel(true); }
+    else if (lk === "v") { pasteHandled = 0; pasteFallback(); }
+    else if (lk === "n") { take(); openNew(); }
+    else if (lk === "e" || (lk === "s" && e.shiftKey)) { take(); openExport(); }
+    else if (lk === "s") { take(); toast("Everything is saved automatically"); }
+    else if (k === "'" || code === "Quote") { take(); $("tGrid").click(); }
+    else if (lk === "0") { take(); fitZoom(); render(); }
+    return;
+  }
+  if (e.altKey) {
+    if (code === "KeyN") { take(); $("fDup").click(); }
+    else if (code === "KeyB") { take(); $("fAdd").click(); }
+    else if (code === "KeyC") { take(); if (S && S.frames.length > 1) { const f = cur.frame; act("delete_frame", {frame: f}, () => cur.frame = Math.max(0, f - 1)); toast(`Deleted frame ${f} (Ctrl+Z to undo)`); } }
+    return;
+  }
+  if (k === " ") { take(); if (!spaceDown) { spaceDown = true; render(); } return; }
+  if (e.shiftKey) {
+    if (code === "KeyU") { if (tool === "ellipse") filled = !filled; setTool("ellipse"); return; }
+    if (code === "KeyN") { newLayer(); return; }
+    if (code === "KeyH") { flip(true); return; }
+    if (code === "KeyV") { flip(false); return; }
+  }
+  const tools = {b: "pencil", e: "eraser", g: "fill", l: "line", i: "picker", m: "marquee", v: "move", h: "hand", r: "rect", o: "ellipse"};
+  if (lk === "u") { if (tool === "rect") filled = !filled; setTool("rect"); }
+  else if (tools[lk] && !e.shiftKey) setTool(tools[lk]);
+  else if (lk === "x") swapColors();
+  else if (k === "[") { brush = Math.max(1, brush - 1); render(); }
+  else if (k === "]") { brush = Math.min(32, brush + 1); render(); }
+  else if (k === "F3" || lk === "n") { take(); $("tOnion").click(); }
+  else if (k === "F1" || k === "?") { take(); showKeys(); }
   else if (k === "#") $("tGrid").click();
-  else if (k === "d") $("fDup").click();
-  else if (k === " ") { e.preventDefault(); $("playBtn").click(); }
+  else if (lk === "d") $("fDup").click();
+  else if (k === "Enter") { take(); if (floating) dropFloating(); else $("playBtn").click(); }
+  else if (k === "Escape") { if (floating) { floating = null; toast("Paste cancelled"); } else sel = null; if (S) drawView(); }
+  else if (k === "Delete" || k === "Backspace") { take(); if (floating) { floating = null; drawView(); } else editRegion((w, r) => clearRegion(w, r)); }
   else if (k === "+" || k === "=") setZoom(zoom + (zoom < 8 ? 1 : 4));
   else if (k === "-") setZoom(zoom - (zoom <= 8 ? 1 : 4));
-  else if ((k === "ArrowLeft" || k === ",") && S) { cur.frame = (cur.frame - 1 + S.frames.length) % S.frames.length; render(true); }
-  else if ((k === "ArrowRight" || k === ".") && S) { cur.frame = (cur.frame + 1) % S.frames.length; render(true); }
-  else if (k === "ArrowUp" && S) { cur.layer = Math.min(S.layers.length - 1, cur.layer + 1); renderLayers(); }
-  else if (k === "ArrowDown" && S) { cur.layer = Math.max(0, cur.layer - 1); renderLayers(); }
+  else if (/^[1-6]$/.test(k)) setZoom([1, 2, 4, 8, 16, 32][+k - 1]);
+  else if (k === "0") { fitZoom(); if (S) render(); }
+  else if ((k === "ArrowLeft" || k === ",") && S) { take(); goFrame(cur.frame - 1); }
+  else if ((k === "ArrowRight" || k === ".") && S) { take(); goFrame(cur.frame + 1); }
+  else if (k === "Home" && S) { take(); goFrame(0); }
+  else if (k === "End" && S) { take(); goFrame(S.frames.length - 1); }
+  else if (k === "ArrowUp" && S) { take(); cur.layer = Math.min(S.layers.length - 1, cur.layer + 1); renderLayers(); }
+  else if (k === "ArrowDown" && S) { take(); cur.layer = Math.max(0, cur.layer - 1); renderLayers(); }
 });
+document.addEventListener("keyup", e => { if (e.key === " " && spaceDown) { spaceDown = false; pan = null; render(); } });
+window.addEventListener("blur", () => { if (spaceDown) { spaceDown = false; pan = null; render(); } });
 window.addEventListener("resize", () => { if (S) drawView(); });
 
+setColor2([255, 255, 255, 255]);
 setColor([0, 0, 0, 255]);
 render();
+updateGif();
 poll();
 </script>
 </body>
