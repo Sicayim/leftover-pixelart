@@ -1,6 +1,6 @@
 # Leftover Pixelart
 
-**Download:** [latest release](https://github.com/GanebC2N14/leftover-pixelart/releases/latest): `pixelart-mcp-macos.zip` (PixelArt Studio.app) or `pixelart-mcp-windows-x64.zip` (pixelart-mcp.exe).
+**Download:** [latest release](https://github.com/Sicayim/leftover-pixelart/releases/latest): `pixelart-mcp-macos.zip` (PixelArt Studio.app) or `pixelart-mcp-windows-x64.zip` (pixelart-mcp.exe).
 
 
 A small program that lets AI assistants (Claude Desktop, Gemini CLI, and any other app that supports
