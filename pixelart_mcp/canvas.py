@@ -77,20 +77,36 @@ class Sprite:
         self.layers = [{"name": "Layer 1", "visible": True, "opacity": 255}]
         self.frames = [{"duration": 100, "cels": [self._blank()]}]
         self.history = []
+        self.future = []
 
     # ---- basics -------------------------------------------------------
     def _blank(self):
         return bytearray(self.width * self.height * 4)
 
+    def _state(self):
+        return copy.deepcopy((self.palette, self.layers, self.frames, self.width, self.height))
+
     def snapshot(self):
-        """Save state for undo (kept to the last 30 steps)."""
-        self.history.append(copy.deepcopy((self.palette, self.layers, self.frames, self.width, self.height)))
-        del self.history[:-30]
+        """Save state for undo (kept to the last 50 steps)."""
+        self.history.append(self._state())
+        del self.history[:-50]
+        self.future.clear()
+
+    def rollback(self):
+        """Drop the last snapshot and restore it (used when an edit fails halfway)."""
+        self.palette, self.layers, self.frames, self.width, self.height = self.history.pop()
 
     def undo(self):
         if not self.history:
             raise SpriteError("nothing to undo")
-        self.palette, self.layers, self.frames, self.width, self.height = self.history.pop()
+        self.future.append(self._state())
+        self.rollback()
+
+    def redo(self):
+        if not self.future:
+            raise SpriteError("nothing to redo")
+        self.history.append(self._state())
+        self.palette, self.layers, self.frames, self.width, self.height = self.future.pop()
 
     def frame_index(self, frame):
         n = len(self.frames)
@@ -131,6 +147,12 @@ class Sprite:
         at = max(0, min(len(self.frames), int(at)))
         self.frames.insert(at, frame)
         return at
+
+    def move_frame(self, frame, to):
+        f = self.frame_index(frame)
+        to = max(0, min(len(self.frames) - 1, int(to)))
+        self.frames.insert(to, self.frames.pop(f))
+        return to
 
     def delete_frame(self, frame):
         if len(self.frames) == 1:

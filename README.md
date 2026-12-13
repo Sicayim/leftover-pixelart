@@ -10,7 +10,27 @@ The AI then uses this program's tools to draw the frames, look at a preview, fix
 - `spr_knight_walk.aseprite`: an Aseprite file with layers, frame timings and tags. Aseprite does **not** need to be installed. The program writes this format itself.
 - Optional: single PNG, one PNG per frame, or a grid sprite sheet with a JSON file.
 
-It is one self-contained executable with no dependencies: `pixelart-mcp.exe` on Windows, `pixelart-mcp` on macOS.
+It is one self-contained executable with no dependencies: `pixelart-mcp.exe` on Windows, `pixelart-mcp` on macOS
+(plus a double-clickable **PixelArt Studio.app** on macOS).
+
+### PixelArt Studio: the editor window
+Double-click the program (Windows: `pixelart-mcp.exe`; macOS: **PixelArt Studio.app**) to open the editor:
+
+- **See every frame**: a timeline of frame thumbnails, a live animation preview, onion skin.
+- **Paint frames yourself**: pencil, eraser, fill, line, rectangle, ellipse, color picker (or right-click), mirror
+  drawing, palette swatches, layers (show/hide, rename, merge, delete), undo/redo, add/duplicate/move/delete
+  frames, frame timing, canvas size, export.
+- **Watch the AI draw live**: while the studio is open, every AI tool call goes into it. The canvas updates,
+  the frame the AI touched flashes, and the Activity panel shows what the AI (purple) and you (blue) did. With
+  *follow AI* on, the editor switches to whatever sprite the AI is working on.
+- **Reference page** (✎ Reference): a sketch board with brush, eraser and line (pen pressure supported), plus
+  pasted or dropped images to trace over. Sketches save under a name, and the AI can look at them: say
+  *"look at my reference 'hero pose' and turn it into a 32x32 sprite"*.
+
+The studio opens in a clean app window (Chrome or Edge app mode; otherwise your default browser) served only to
+this computer (127.0.0.1, protected by a random key). The AI can also open it for you with the `open_studio` tool.
+Close it with the ⏻ button. If no window is open for 30 minutes, a studio started in the background quits by itself.
+On Windows, the console window that opens alongside is the studio itself: keep it open while you use the editor.
 
 ---
 
@@ -21,11 +41,13 @@ Every push to GitHub builds both versions with GitHub Actions (`.github/workflow
 - Open the repo's **Actions** tab, pick the latest run, and download `pixelart-mcp-windows-x64` or `pixelart-mcp-macos`.
 - Or push a tag such as `v0.1.0` and both zips are attached to a **Release**.
 
-Unzip it somewhere permanent, for example `C:\Tools\pixelart-mcp.exe` or `~/Tools/pixelart-mcp`.
+Unzip it somewhere permanent, for example `C:\Tools\pixelart-mcp.exe`, or on macOS move
+`PixelArt Studio.app` to Applications. For MCP on macOS, point the AI app at
+`/Applications/PixelArt Studio.app/Contents/MacOS/pixelart-mcp` (the standalone `pixelart-mcp` works too).
 
 **macOS:** the build is not signed, so macOS blocks downloaded copies. Clear the download flag once:
 ```bash
-xattr -d com.apple.quarantine ~/Tools/pixelart-mcp
+xattr -dr com.apple.quarantine "/Applications/PixelArt Studio.app" ~/Tools/pixelart-mcp
 ```
 **Windows:** if Windows marks the file as blocked, right-click it → Properties → tick **Unblock**.
 
@@ -36,7 +58,7 @@ python3 -m venv .venv
 .venv/bin/pip install pyinstaller          # Windows: .venv\Scripts\pip install pyinstaller
 .venv/bin/python build.py --universal2     # macOS. Windows: .venv\Scripts\python build.py
 ```
-The result is in `dist/`. PyInstaller can't cross-compile, so build the Windows `.exe` on Windows (or with
+The result is in `dist/` (on macOS also `dist/PixelArt Studio.app`). PyInstaller can't cross-compile, so build the Windows `.exe` on Windows (or with
 the GitHub Actions workflow) and the macOS binary on a Mac.
 
 ### Option C: run from source (no build)
@@ -131,8 +153,11 @@ Tips for better results:
 | `outline`, `replace_color`, `transform`, `clear` | outline, recolor, flip/rotate/shift/mirror, clear |
 | `add_frame`, `delete_frame`, `set_frame_duration` | animation frames and timing |
 | `add_layer`, `delete_layer`, `update_layer` | layers (rename, hide, opacity, merge down) |
-| `resize_canvas`, `undo` | canvas size, undo (30 steps) |
+| `resize_canvas`, `undo` | canvas size, undo (50 steps) |
 | `get_pixels` | read pixels back as text rows |
+| `redo`, `move_frame` | redo, reorder frames |
+| `open_studio` | open the editor window (or the reference page) on the user's screen |
+| `list_references`, `get_reference` | the user's reference sketches, returned as images |
 | `preview` | scaled-up image of all frames, returned to the AI |
 | `export` | strip / png / frames / sheet / aseprite |
 | `import_png` | load an existing PNG or `_stripN` strip to edit |
@@ -167,7 +192,13 @@ Keep **scale = 1** when exporting for GameMaker. Scale the sprite in game (`imag
 ```bash
 python tests/smoke_test.py                    # tests the source version over MCP stdio
 python tests/smoke_test.py dist/pixelart-mcp  # tests a built executable
+python -m pixelart_mcp --studio               # run the studio from source
 ```
-Layout: `pixelart_mcp/server.py` (MCP JSON-RPC over stdio), `tools.py` (tool list and handlers), `canvas.py`
+Run modes: started by an AI app (stdin is a pipe) it's an MCP server. Started from a terminal or by double-click,
+it opens the studio. `--studio` and `--mcp` force either mode.
+Settings live in `~/.pixelart-mcp/` (`studio.json` says where the running studio is; `config.json` remembers the output folder).
+Layout: `pixelart_mcp/server.py` (MCP JSON-RPC over stdio; forwards calls to the studio when it's open),
+`studio.py` (the studio's local web server, at 127.0.0.1:47823 by default), `web/editor.html` and
+`web/reference.html` (the editor pages), `tools.py` (tool list and handlers), `canvas.py`
 (sprite model and drawing), `png.py` (PNG read/write), `aseprite.py` (`.aseprite` writer following the
 [official spec](https://github.com/aseprite/aseprite/blob/main/docs/ase-file-specs.md)), `palettes.py`.

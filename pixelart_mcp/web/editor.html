@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PixelArt Studio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#17171c; --panel:#202027; --panel2:#2a2a33; --line:#34343f; --text:#e6e6ea; --dim:#9a9aa8;
+  --accent:#7c6cff; --accent2:#a99dff; --ai:#b58cff; --you:#6fc3ff; --danger:#ff6b6b; --ok:#6fdc8c;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:var(--text)}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 9px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:#4a4a58;background:#31313c}
+button:disabled{opacity:.4;cursor:default}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+select,input[type=text],input[type=number]{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+input[type=number]{width:64px}
+.app{display:grid;height:100vh;grid-template-columns:52px 1fr 300px;grid-template-rows:46px 1fr 132px;grid-template-areas:"top top top" "tools stage side" "time time side"}
+.top{grid-area:top;display:flex;align-items:center;gap:8px;padding:0 10px;overflow:hidden;white-space:nowrap;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;letter-spacing:.2px;margin-right:6px;white-space:nowrap}
+.brand span{color:var(--accent2)}
+.spacer{flex:1}
+.status{color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:380px;min-width:0;flex:0 1 auto}
+.tools{grid-area:tools;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;overflow-y:auto}
+.tools button{width:38px;height:36px;padding:0;font-size:16px;display:flex;align-items:center;justify-content:center}
+.tools hr{width:30px;border:0;border-top:1px solid var(--line);margin:4px 0}
+.stage{grid-area:stage;position:relative;overflow:auto;background:#121216;display:flex}
+.stage-inner{margin:auto;padding:40px}
+#view{display:block;image-rendering:pixelated;box-shadow:0 0 0 1px #000,0 8px 30px #0008;cursor:crosshair;
+  background-color:#fff;background-image:linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%),linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%);
+  background-size:16px 16px;background-position:0 0,8px 8px;touch-action:none}
+.empty{margin:auto;text-align:center;color:var(--dim);max-width:420px}
+.empty h2{color:var(--text);font-weight:600}
+.side{grid-area:side;background:var(--panel);border-left:1px solid var(--line);overflow-y:auto}
+.sec{border-bottom:1px solid var(--line);padding:10px 12px}
+.sec h3{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);font-weight:600;display:flex;align-items:center;gap:6px}
+.sec h3 .spacer{flex:1}
+.sec h3 button{padding:1px 7px;font-size:12px;text-transform:none;letter-spacing:0}
+.cur-color{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.cur-color .sw{width:38px;height:38px;border-radius:6px;border:2px solid #fff3;position:relative;overflow:hidden}
+.cur-color input[type=color]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.swatches{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
+.swatches div{aspect-ratio:1;border-radius:3px;cursor:pointer;border:1px solid #0006;position:relative}
+.swatches div.sel{outline:2px solid #fff;outline-offset:1px;z-index:1}
+.swatches div span{position:absolute;left:2px;bottom:0;font-size:9px;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000;pointer-events:none}
+#preview{image-rendering:pixelated;display:block;margin:0 auto;background-color:#fff;background-image:linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%),linear-gradient(45deg,#cfcfd6 25%,transparent 25%,transparent 75%,#cfcfd6 75%);background-size:12px 12px;background-position:0 0,6px 6px;border-radius:4px}
+.pv-row{display:flex;gap:6px;align-items:center;justify-content:center;margin-top:8px;color:var(--dim);font-size:12px}
+.layers{display:flex;flex-direction:column;gap:3px}
+.layer{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:6px;background:var(--panel2);cursor:pointer;border:1px solid transparent}
+.layer.sel{border-color:var(--accent)}
+.layer .eye{width:22px;text-align:center;opacity:.9;cursor:pointer;user-select:none}
+.layer .eye.off{opacity:.3}
+.layer .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.layer button{padding:0 6px;font-size:11px}
+#refimg{width:100%;border-radius:6px;background:#fff;display:none;margin-top:6px;cursor:zoom-in}
+.activity{font-size:12px;max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:3px}
+.act{display:flex;gap:6px;align-items:baseline}
+.badge{font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;flex:none}
+.badge.AI{background:#5b3d99;color:#e9ddff}.badge.you{background:#244a63;color:#cfeaff}
+.act .tx{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.act.err .tx{color:var(--danger)}
+.time{grid-area:time;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
+.time-bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap;overflow-x:auto;flex:none}
+.time-bar .lbl{color:var(--dim)}
+.frames{display:flex;gap:6px;padding:8px 10px;overflow-x:auto;flex:1;align-items:flex-start}
+.fr{flex:none;width:70px;border-radius:6px;background:var(--panel2);border:2px solid transparent;cursor:pointer;padding:4px;text-align:center;position:relative}
+.fr.sel{border-color:var(--accent)}
+.fr.flash{animation:flash 1.2s ease-out}
+@keyframes flash{0%{box-shadow:0 0 0 3px var(--ai)}100%{box-shadow:0 0 0 0 transparent}}
+.fr canvas{width:56px;height:56px;image-rendering:pixelated;background:#fff;background-image:linear-gradient(45deg,#ddd 25%,transparent 25%,transparent 75%,#ddd 75%),linear-gradient(45deg,#ddd 25%,transparent 25%,transparent 75%,#ddd 75%);background-size:8px 8px;background-position:0 0,4px 4px;object-fit:contain;display:block;margin:0 auto}
+.fr .n{font-size:11px;color:var(--dim);margin-top:2px}
+.toast{position:fixed;left:50%;top:56px;transform:translateX(-50%);background:#2d2540;border:1px solid var(--ai);color:#efe7ff;padding:7px 12px;border-radius:8px;font-size:12px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:50}
+.toast.show{opacity:1}
+.modal-bg{position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;z-index:100}
+.modal-bg.show{display:flex}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;min-width:360px;max-width:640px;box-shadow:0 20px 60px #000a}
+.modal h2{margin:0 0 12px;font-size:16px}
+.modal .row{display:flex;gap:10px;align-items:center;margin:8px 0}
+.modal .row label{width:90px;color:var(--dim)}
+.modal .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.modal pre{background:#111;padding:10px;border-radius:6px;white-space:pre-wrap;word-break:break-all;font-size:12px;max-height:300px;overflow:auto}
+.coords{position:absolute;right:10px;bottom:8px;color:var(--dim);font-size:12px;background:#0008;padding:2px 6px;border-radius:4px;pointer-events:none}
+.kbd{color:var(--dim);font-size:11px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="brand">PixelArt <span>Studio</span></div>
+    <select id="spriteSel" title="Sprite"></select>
+    <button id="btnNew" title="New sprite">＋ New</button>
+    <button id="btnResize" title="Canvas size">Canvas…</button>
+    <button id="btnDelSprite" title="Delete sprite">🗑</button>
+    <span style="width:10px"></span>
+    <button id="btnUndo" title="Undo (Ctrl/Cmd+Z)">↶ Undo</button>
+    <button id="btnRedo" title="Redo (Ctrl/Cmd+Shift+Z)">↷ Redo</button>
+    <span style="width:10px"></span>
+    <button id="zoomOut" title="Zoom out (-)">−</button>
+    <span id="zoomLbl" class="kbd" style="min-width:38px;text-align:center">16×</span>
+    <button id="zoomIn" title="Zoom in (+)">＋</button>
+    <div class="spacer"></div>
+    <span class="status" id="status"></span>
+    <label class="kbd" title="Switch to the sprite the AI is working on"><input type="checkbox" id="follow" checked> follow AI</label>
+    <button id="btnRef" title="Open the reference sketch page">✎ Reference</button>
+    <button id="btnExport" class="primary" title="Export for GameMaker">Export</button>
+    <button id="btnQuit" title="Quit the studio (AI apps keep working without it)">⏻</button>
+  </div>
+
+  <div class="tools" id="tools">
+    <button data-tool="pencil" title="Pencil (B)">✏️</button>
+    <button data-tool="eraser" title="Eraser (E)">⌫</button>
+    <button data-tool="fill" title="Fill bucket (G)">🪣</button>
+    <button data-tool="line" title="Line (L)">╱</button>
+    <button data-tool="rect" title="Rectangle (R)">▭</button>
+    <button data-tool="ellipse" title="Ellipse (O)">◯</button>
+    <button data-tool="picker" title="Color picker (I, or right-click)">💧</button>
+    <hr>
+    <button id="tFilled" title="Filled shapes (F)">■</button>
+    <button id="tMirX" title="Mirror left/right (M)">⇋</button>
+    <button id="tMirY" title="Mirror top/bottom">⇵</button>
+    <hr>
+    <button id="tGrid" title="Pixel grid (#)">#</button>
+    <button id="tOnion" title="Onion skin: show previous frame (N)">◐</button>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="stage-inner" id="stageInner"><canvas id="view" width="16" height="16"></canvas></div>
+    <div class="empty" id="empty" style="display:none">
+      <h2>No sprite open</h2>
+      <p>Create one with <b>＋ New</b>, or ask your AI (Claude, Gemini…) to draw something. It shows up here live.</p>
+      <button class="primary" onclick="openNew()">＋ New sprite</button>
+    </div>
+    <div class="coords" id="coords"></div>
+  </div>
+
+  <div class="time">
+    <div class="time-bar">
+      <span class="lbl">Frames</span>
+      <button id="fAdd" title="New empty frame after this one">＋ Empty</button>
+      <button id="fDup" title="Duplicate this frame (D)">⧉ Duplicate</button>
+      <button id="fDel" title="Delete this frame">🗑</button>
+      <button id="fLeft" title="Move frame left">◀ Move</button>
+      <button id="fRight" title="Move frame right">Move ▶</button>
+      <span style="width:12px"></span>
+      <span class="lbl">Duration</span>
+      <input type="number" id="fDur" min="1" max="65535" step="1"> <span class="lbl">ms</span>
+      <button id="fDurAll" title="Use this duration for every frame">all frames</button>
+      <div class="spacer"></div>
+      <span class="kbd">←/→ frames · Space play · B E G L R O I tools</span>
+    </div>
+    <div class="frames" id="frames"></div>
+  </div>
+
+  <div class="side">
+    <div class="sec">
+      <h3>Color</h3>
+      <div class="cur-color">
+        <div class="sw" id="curSw"><input type="color" id="colorInput"></div>
+        <div style="flex:1">
+          <div id="curHex" style="font-family:ui-monospace,monospace"></div>
+          <div class="kbd">alpha <input type="range" id="alpha" min="0" max="255" value="255" style="width:120px;vertical-align:middle"></div>
+        </div>
+      </div>
+      <h3>Palette <span class="spacer"></span><button id="palAdd" title="Add the current color to the palette">＋ add</button></h3>
+      <div class="swatches" id="swatches"></div>
+      <div class="kbd" style="margin-top:6px">Right-click a swatch to remove it.</div>
+    </div>
+    <div class="sec">
+      <h3>Animation <span class="spacer"></span><span id="fpsLbl" style="text-transform:none;letter-spacing:0"></span></h3>
+      <canvas id="preview" width="128" height="128"></canvas>
+      <div class="pv-row"><button id="playBtn">❚❚ Pause</button><span id="pvFrame"></span></div>
+    </div>
+    <div class="sec">
+      <h3>Layers <span class="spacer"></span><button id="lAdd">＋ add</button></h3>
+      <div class="layers" id="layers"></div>
+      <div class="kbd" style="margin-top:6px">Top of the list is drawn on top. Double-click to rename.</div>
+    </div>
+    <div class="sec">
+      <h3>Reference <span class="spacer"></span><button id="refOpen">open page</button></h3>
+      <select id="refSel" style="width:100%"><option value="">(none)</option></select>
+      <img id="refimg" alt="reference">
+    </div>
+    <div class="sec">
+      <h3>Activity</h3>
+      <div class="activity" id="activity"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-bg" id="modal"><div class="modal" id="modalBox"></div></div>
+
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const PALETTES = ["pico8","db16","db32","endesga32","sweetie16","gameboy","grayscale8"];
+const IDX = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const $ = id => document.getElementById(id);
+
+let S = null;                       // current sprite
+let cur = {frame: 0, layer: 0};
+let tool = "pencil", color = [0, 0, 0, 255];
+let zoom = 16, showGrid = true, onion = false, mirX = false, mirY = false, filled = true;
+let stroke = null;                  // in-progress drawing
+let pending = 0;                    // writes in flight
+let lastState = null, lastActId = 0, playing = true, pvFrame = 0, pvTimer = null, hover = null;
+let spriteRevLoaded = -1;
+
+// ---------- api ----------
+async function api(path, body) {
+  const opt = {headers: {"X-Token": TOKEN, "Content-Type": "application/json"}};
+  if (body !== undefined) { opt.method = "POST"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function tool_(name, args) {
+  pending++;
+  try {
+    const r = await api("/api/tool", {name, args});
+    const text = (r.content || []).filter(c => c.type === "text").map(c => c.text).join("\n");
+    if (r.isError) { toast(text, true); throw new Error(text); }
+    return text;
+  } finally { pending--; }
+}
+function b64ToBytes(b64) { const s = atob(b64); const a = new Uint8ClampedArray(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+function bytesToB64(a) { let s = ""; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); }
+
+// ---------- loading ----------
+async function loadSprite(name, keepPos) {
+  if (!name) { S = null; render(); return; }
+  const j = await api("/api/sprite?name=" + encodeURIComponent(name));
+  const sameSprite = S && S.name === j.name;
+  j.frames.forEach(f => f.cels = f.cels.map(b64ToBytes));
+  S = j;
+  spriteRevLoaded = j.rev;
+  if (!(keepPos && sameSprite)) { cur = {frame: 0, layer: Math.max(0, S.layers.length - 1)}; fitZoom(); }
+  cur.frame = Math.min(cur.frame, S.frames.length - 1);
+  cur.layer = Math.min(cur.layer, S.layers.length - 1);
+  history.replaceState(null, "", "/?sprite=" + encodeURIComponent(S.name));
+  document.title = S.name + " – PixelArt Studio";
+  render(true);
+}
+function fitZoom() {
+  if (!S) return;
+  const st = $("stage");
+  const z = Math.floor(Math.min((st.clientWidth - 80) / S.width, (st.clientHeight - 80) / S.height));
+  zoom = Math.max(1, Math.min(48, z));
+}
+
+async function poll() {
+  try {
+    const st = await api("/api/state");
+    $("status").textContent = "Sprites: " + st.out;
+    // sprite list
+    const sel = $("spriteSel");
+    const names = st.sprites.map(s => s.name);
+    if (sel.dataset.names !== names.join("|")) {
+      sel.dataset.names = names.join("|");
+      sel.innerHTML = names.length ? names.map(n => `<option>${esc(n)}</option>`).join("") : "<option value=''>(no sprites)</option>";
+    }
+    if (S) sel.value = S.name;
+    // references
+    const rs = $("refSel");
+    if (rs.dataset.names !== st.references.join("|")) {
+      const keep = rs.value;
+      rs.dataset.names = st.references.join("|");
+      rs.innerHTML = "<option value=''>(none)</option>" + st.references.map(n => `<option>${esc(n)}</option>`).join("");
+      rs.value = st.references.includes(keep) ? keep : "";
+    }
+    // activity
+    const fresh = st.activity.filter(a => a.id > lastActId);
+    if (lastState !== null) {
+      for (const a of fresh) {
+        if (a.source === "AI") {
+          toast("AI · " + a.tool + (a.text ? " — " + a.text : ""), a.error);
+          if ($("follow").checked && a.sprite && names.includes(a.sprite) && (!S || S.name !== a.sprite) && !stroke) {
+            await loadSprite(a.sprite);
+          }
+          if (S && a.sprite === S.name && Number.isInteger(a.frame)) flashFrame(a.frame);
+        }
+        if (a.tool === "reference" && $("refSel").value) showRef();
+      }
+    }
+    if (st.activity.length) lastActId = st.activity[st.activity.length - 1].id;
+    renderActivity(st.activity);
+    // choose a sprite on first load
+    if (!S && names.length && lastState === null) {
+      const want = new URLSearchParams(location.search).get("sprite");
+      await loadSprite(names.includes(want) ? want : (names.includes(st.active) ? st.active : names[names.length - 1]));
+    } else if (!S && names.length && !stroke) {
+      await loadSprite(st.active && names.includes(st.active) ? st.active : names[0]);
+    }
+    // reload the open sprite when someone else changed it
+    if (S) {
+      const me = st.sprites.find(s => s.name === S.name);
+      if (!me) { S = null; render(); }
+      else if (me.rev !== spriteRevLoaded && !stroke && pending === 0) await loadSprite(S.name, true);
+    } else if (!names.length) { render(); }
+    lastState = st;
+  } catch (e) {
+    $("status").textContent = "Studio not reachable: " + e.message;
+  }
+  if (document.getElementById("spriteSel")) setTimeout(poll, 400);
+}
+
+// ---------- compositing ----------
+function blend(dst, src, op) {
+  for (let i = 0; i < src.length; i += 4) {
+    let sa = src[i + 3]; if (!sa) continue;
+    sa = sa * op / 255;
+    if (sa >= 255) { dst[i] = src[i]; dst[i + 1] = src[i + 1]; dst[i + 2] = src[i + 2]; dst[i + 3] = 255; continue; }
+    const da = dst[i + 3], oa = sa + da * (255 - sa) / 255;
+    if (oa <= 0) continue;
+    for (let k = 0; k < 3; k++) dst[i + k] = (src[i + k] * sa + dst[i + k] * da * (255 - sa) / 255) / oa;
+    dst[i + 3] = oa;
+  }
+}
+function composite(fi, override) {
+  const out = new Uint8ClampedArray(S.width * S.height * 4);
+  S.layers.forEach((L, li) => {
+    if (!L.visible || L.opacity <= 0) return;
+    const src = (override && override.frame === fi && override.layer === li) ? override.data : S.frames[fi].cels[li];
+    blend(out, src, L.opacity);
+  });
+  return out;
+}
+const scratch = document.createElement("canvas");
+function toCanvas(px) {
+  scratch.width = S.width; scratch.height = S.height;
+  scratch.getContext("2d").putImageData(new ImageData(px, S.width, S.height), 0, 0);
+  return scratch;
+}
+
+// ---------- rendering ----------
+function render(full) {
+  const has = !!S;
+  $("stageInner").style.display = has ? "" : "none";
+  $("empty").style.display = has ? "none" : "";
+  ["btnResize", "btnDelSprite", "btnExport", "fAdd", "fDup", "fDel", "fLeft", "fRight", "fDurAll", "lAdd", "palAdd"].forEach(id => $(id).disabled = !has);
+  $("btnUndo").disabled = !has || !S.canUndo;
+  $("btnRedo").disabled = !has || !S.canRedo;
+  if (!has) { $("frames").innerHTML = ""; $("layers").innerHTML = ""; $("swatches").innerHTML = ""; return; }
+  drawView();
+  if (full) { renderFrames(); renderLayers(); renderSwatches(); restartPreview(); }
+  $("fDur").value = S.frames[cur.frame].duration;
+  $("zoomLbl").textContent = zoom + "×";
+  document.querySelectorAll("#tools [data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === tool));
+  $("tFilled").classList.toggle("on", filled); $("tMirX").classList.toggle("on", mirX); $("tMirY").classList.toggle("on", mirY);
+  $("tGrid").classList.toggle("on", showGrid); $("tOnion").classList.toggle("on", onion);
+  const avg = S.frames.reduce((a, f) => a + f.duration, 0) / S.frames.length;
+  $("fpsLbl").textContent = `${S.width}×${S.height} · ${S.frames.length} fr · ${(1000 / avg).toFixed(1)} fps`;
+}
+function drawView() {
+  const v = $("view"), W = S.width * zoom, H = S.height * zoom;
+  if (v.width !== W || v.height !== H) { v.width = W; v.height = H; }
+  const sz = Math.max(4, Math.min(16, zoom)) * 2;
+  v.style.backgroundSize = `${sz}px ${sz}px`; v.style.backgroundPosition = `0 0, ${sz / 2}px ${sz / 2}px`;
+  const g = v.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  g.clearRect(0, 0, W, H);
+  if (onion && cur.frame > 0) {
+    g.globalAlpha = 0.28; g.drawImage(toCanvas(composite(cur.frame - 1)), 0, 0, W, H); g.globalAlpha = 1;
+  }
+  const ov = stroke ? {frame: cur.frame, layer: cur.layer, data: stroke.work} : null;
+  g.drawImage(toCanvas(composite(cur.frame, ov)), 0, 0, W, H);
+  if (showGrid && zoom >= 6) {
+    g.strokeStyle = "rgba(0,0,0,0.13)"; g.lineWidth = 1; g.beginPath();
+    for (let x = 1; x < S.width; x++) { g.moveTo(x * zoom + .5, 0); g.lineTo(x * zoom + .5, H); }
+    for (let y = 1; y < S.height; y++) { g.moveTo(0, y * zoom + .5); g.lineTo(W, y * zoom + .5); }
+    g.stroke();
+  }
+  if (hover && !stroke) {
+    g.strokeStyle = "rgba(255,255,255,.9)"; g.lineWidth = 1;
+    g.strokeRect(hover.x * zoom + .5, hover.y * zoom + .5, zoom - 1, zoom - 1);
+  }
+}
+function renderFrames() {
+  const box = $("frames");
+  box.innerHTML = "";
+  S.frames.forEach((f, i) => {
+    const d = document.createElement("div");
+    d.className = "fr" + (i === cur.frame ? " sel" : "");
+    d.dataset.i = i;
+    const c = document.createElement("canvas");
+    c.width = S.width; c.height = S.height;
+    c.getContext("2d").putImageData(new ImageData(composite(i), S.width, S.height), 0, 0);
+    d.appendChild(c);
+    const n = document.createElement("div"); n.className = "n"; n.textContent = `${i} · ${f.duration}ms`;
+    d.appendChild(n);
+    d.onclick = () => { cur.frame = i; render(true); };
+    box.appendChild(d);
+  });
+  const sel = box.children[cur.frame]; if (sel) sel.scrollIntoView({block: "nearest", inline: "nearest"});
+}
+function updateThumb(i) {
+  const d = $("frames").children[i]; if (!d) return;
+  d.querySelector("canvas").getContext("2d").putImageData(new ImageData(composite(i), S.width, S.height), 0, 0);
+}
+function flashFrame(i) {
+  const d = $("frames").children[i]; if (!d) return;
+  d.classList.remove("flash"); void d.offsetWidth; d.classList.add("flash");
+}
+function renderLayers() {
+  const box = $("layers"); box.innerHTML = "";
+  for (let li = S.layers.length - 1; li >= 0; li--) {
+    const L = S.layers[li];
+    const d = document.createElement("div");
+    d.className = "layer" + (li === cur.layer ? " sel" : "");
+    d.innerHTML = `<span class="eye ${L.visible ? "" : "off"}" title="Show/hide">👁</span><span class="nm"></span>` +
+      (S.layers.length > 1 ? `<button title="Merge into the layer below" ${li === 0 ? "disabled" : ""}>⤓</button><button title="Delete layer">✕</button>` : "");
+    d.querySelector(".nm").textContent = L.name;
+    d.onclick = () => { cur.layer = li; renderLayers(); };
+    d.querySelector(".eye").onclick = async e => { e.stopPropagation(); await tool_("update_layer", {sprite: S.name, layer: String(li), visible: !L.visible}); await loadSprite(S.name, true); };
+    d.ondblclick = async () => { const n = prompt("Layer name", L.name); if (n && n !== L.name) { await tool_("update_layer", {sprite: S.name, layer: String(li), rename: n}); await loadSprite(S.name, true); } };
+    const btns = d.querySelectorAll("button");
+    if (btns.length) {
+      btns[0].onclick = async e => { e.stopPropagation(); await tool_("update_layer", {sprite: S.name, layer: String(li), merge_down: true}); cur.layer = Math.max(0, li - 1); await loadSprite(S.name, true); };
+      btns[1].onclick = async e => { e.stopPropagation(); if (confirm(`Delete layer "${L.name}"?`)) { await tool_("delete_layer", {sprite: S.name, layer: String(li)}); cur.layer = Math.max(0, li - 1); await loadSprite(S.name, true); } };
+    }
+    box.appendChild(d);
+  }
+}
+function hex(c) { return "#" + [0, 1, 2].map(k => c[k].toString(16).padStart(2, "0")).join("") + (c[3] === 255 ? "" : c[3].toString(16).padStart(2, "0")); }
+function renderSwatches() {
+  const box = $("swatches"); box.innerHTML = "";
+  S.palette.forEach((c, i) => {
+    const d = document.createElement("div");
+    d.style.background = `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`;
+    d.title = `${IDX[i]} = ${hex(c)}`;
+    d.innerHTML = `<span>${IDX[i]}</span>`;
+    if (c[0] === color[0] && c[1] === color[1] && c[2] === color[2] && c[3] === color[3]) d.className = "sel";
+    d.onclick = () => setColor(c.slice());
+    d.oncontextmenu = async e => {
+      e.preventDefault();
+      if (!confirm(`Remove ${hex(c)} from the palette?`)) return;
+      const cols = S.palette.filter((_, k) => k !== i).map(hex);
+      if (!cols.length) return toast("A palette needs at least one color", true);
+      await tool_("set_palette", {sprite: S.name, colors: cols}); await loadSprite(S.name, true);
+    };
+    box.appendChild(d);
+  });
+  if (!S.palette.length) box.innerHTML = "<div class='kbd' style='grid-column:1/-1;aspect-ratio:auto'>No palette. Pick colors above and press ＋ add.</div>";
+}
+function setColor(c) {
+  color = c;
+  $("curSw").style.background = `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`;
+  $("curHex").textContent = hex(c);
+  $("colorInput").value = hex([c[0], c[1], c[2], 255]);
+  $("alpha").value = c[3];
+  if (tool === "eraser" || tool === "picker") tool = "pencil";
+  if (S) { renderSwatches(); render(); }
+}
+function renderActivity(list) {
+  const box = $("activity");
+  const key = list.length ? list[list.length - 1].id : 0;
+  if (box.dataset.key == key) return;
+  box.dataset.key = key;
+  box.innerHTML = list.slice().reverse().slice(0, 40).map(a =>
+    `<div class="act ${a.error ? "err" : ""}"><span class="badge ${a.source === "AI" ? "AI" : "you"}">${a.source === "AI" ? "AI" : "you"}</span>` +
+    `<span class="tx" title="${esc(a.text)}">${esc(a.tool)}${a.sprite ? " · " + esc(a.sprite) : ""}${a.text ? " — " + esc(a.text) : ""}</span></div>`).join("")
+    || "<div class='kbd'>Nothing yet. Ask your AI to draw, or start painting.</div>";
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c])); }
+let toastT = null;
+function toast(msg, err) {
+  const t = $("toast"); t.textContent = msg; t.style.borderColor = err ? "var(--danger)" : "var(--ai)";
+  t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+// ---------- animation preview ----------
+function restartPreview() {
+  clearTimeout(pvTimer);
+  pvFrame = Math.min(pvFrame, S.frames.length - 1);
+  const pv = $("preview"), s = Math.max(1, Math.floor(160 / Math.max(S.width, S.height)));
+  pv.width = S.width * s; pv.height = S.height * s;
+  const step = () => {
+    if (!S) return;
+    pvFrame = Math.min(pvFrame, S.frames.length - 1);
+    const g = pv.getContext("2d"); g.imageSmoothingEnabled = false;
+    g.clearRect(0, 0, pv.width, pv.height);
+    g.drawImage(toCanvas(composite(playing ? pvFrame : cur.frame)), 0, 0, pv.width, pv.height);
+    $("pvFrame").textContent = "frame " + (playing ? pvFrame : cur.frame);
+    if (playing) { const d = S.frames[pvFrame].duration; pvFrame = (pvFrame + 1) % S.frames.length; pvTimer = setTimeout(step, d); }
+  };
+  step();
+  $("playBtn").textContent = playing ? "❚❚ Pause" : "▶ Play";
+}
+
+// ---------- drawing ----------
+function cellAt(e) {
+  const r = $("view").getBoundingClientRect();
+  return {x: Math.floor((e.clientX - r.left) / zoom), y: Math.floor((e.clientY - r.top) / zoom)};
+}
+function put(buf, x, y, c) {
+  const W = S.width, H = S.height;
+  const pts = [[x, y]];
+  if (mirX) pts.push([W - 1 - x, y]);
+  if (mirY) pts.push([x, H - 1 - y]);
+  if (mirX && mirY) pts.push([W - 1 - x, H - 1 - y]);
+  for (const [px, py] of pts) {
+    if (px < 0 || py < 0 || px >= W || py >= H) continue;
+    const i = (py * W + px) * 4; buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2]; buf[i + 3] = c[3];
+  }
+}
+function line(buf, x0, y0, x1, y1, c) {
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx + dy;
+  for (;;) {
+    put(buf, x0, y0, c);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x0 += sx; }
+    if (e2 <= dx) { err += dx; y0 += sy; }
+  }
+}
+function rect(buf, x, y, w, h, c, fill) {
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++)
+    if (fill || yy === y || yy === y + h - 1 || xx === x || xx === x + w - 1) put(buf, xx, yy, c);
+}
+function ellipse(buf, x, y, w, h, c, fill) {
+  const cx = x + (w - 1) / 2, cy = y + (h - 1) / 2, rx = w / 2, ry = h / 2, lim = 1 + 0.5 / Math.max(rx, ry);
+  const inside = (xx, yy) => { if (xx < x || yy < y || xx >= x + w || yy >= y + h) return false; const nx = (xx - cx) / rx, ny = (yy - cy) / ry; return nx * nx + ny * ny <= lim; };
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
+    if (!inside(xx, yy)) continue;
+    if (fill || !inside(xx + 1, yy) || !inside(xx - 1, yy) || !inside(xx, yy + 1) || !inside(xx, yy - 1)) put(buf, xx, yy, c);
+  }
+}
+function floodFill(buf, x, y, c) {
+  const W = S.width, H = S.height, i0 = (y * W + x) * 4;
+  const t = [buf[i0], buf[i0 + 1], buf[i0 + 2], buf[i0 + 3]];
+  if (t.every((v, k) => v === c[k])) return;
+  const same = i => buf[i] === t[0] && buf[i + 1] === t[1] && buf[i + 2] === t[2] && buf[i + 3] === t[3];
+  const stack = [[x, y]], seen = new Uint8Array(W * H);
+  const pts = [];
+  while (stack.length) {
+    const [px, py] = stack.pop();
+    if (px < 0 || py < 0 || px >= W || py >= H || seen[py * W + px]) continue;
+    seen[py * W + px] = 1;
+    if (!same((py * W + px) * 4)) continue;
+    pts.push([px, py]);
+    stack.push([px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1]);
+  }
+  for (const [px, py] of pts) put(buf, px, py, c);
+}
+function pick(x, y) {
+  if (x < 0 || y < 0 || x >= S.width || y >= S.height) return;
+  const px = composite(cur.frame), i = (y * S.width + x) * 4;
+  if (px[i + 3] === 0) { tool = "eraser"; render(); return; }
+  setColor([px[i], px[i + 1], px[i + 2], px[i + 3]]);
+}
+function shapeBox(a, b, square) {
+  let w = Math.abs(b.x - a.x) + 1, h = Math.abs(b.y - a.y) + 1;
+  if (square) { const m = Math.max(w, h); w = h = m; }
+  const x = b.x >= a.x ? a.x : a.x - w + 1, y = b.y >= a.y ? a.y : a.y - h + 1;
+  return {x, y, w, h};
+}
+function paintStroke(p, shift) {
+  const c = tool === "eraser" ? [0, 0, 0, 0] : color;
+  if (tool === "pencil" || tool === "eraser") { line(stroke.work, stroke.last.x, stroke.last.y, p.x, p.y, c); stroke.last = p; }
+  else if (tool === "line" || tool === "rect" || tool === "ellipse") {
+    stroke.work.set(stroke.before);
+    if (tool === "line") line(stroke.work, stroke.start.x, stroke.start.y, p.x, p.y, c);
+    else { const b = shapeBox(stroke.start, p, shift); (tool === "rect" ? rect : ellipse)(stroke.work, b.x, b.y, b.w, b.h, c, filled); }
+  }
+  drawView();
+}
+const view = $("view");
+view.addEventListener("contextmenu", e => e.preventDefault());
+view.addEventListener("pointerdown", e => {
+  if (!S) return;
+  const p = cellAt(e);
+  if (e.button === 2 || tool === "picker" || e.altKey) { pick(p.x, p.y); return; }
+  if (e.button !== 0) return;
+  const L = S.layers[cur.layer];
+  if (!L.visible) toast(`Layer "${L.name}" is hidden`, true);
+  const cel = S.frames[cur.frame].cels[cur.layer];
+  stroke = {before: cel.slice(), work: cel.slice(), start: p, last: p, frame: cur.frame, layer: cur.layer};
+  if (tool === "fill") {
+    if (p.x >= 0 && p.y >= 0 && p.x < S.width && p.y < S.height) floodFill(stroke.work, p.x, p.y, color);
+    commit(); return;
+  }
+  view.setPointerCapture(e.pointerId);
+  paintStroke(p, e.shiftKey);
+});
+view.addEventListener("pointermove", e => {
+  if (!S) return;
+  const p = cellAt(e);
+  const inside = p.x >= 0 && p.y >= 0 && p.x < S.width && p.y < S.height;
+  $("coords").textContent = inside ? `${p.x}, ${p.y}` : "";
+  if (stroke) { paintStroke(p, e.shiftKey); return; }
+  const nh = inside ? p : null;
+  if (JSON.stringify(nh) !== JSON.stringify(hover)) { hover = nh; drawView(); }
+});
+view.addEventListener("pointerup", () => { if (stroke) commit(); });
+view.addEventListener("pointerleave", () => { if (!stroke && hover) { hover = null; drawView(); } $("coords").textContent = ""; });
+async function commit() {
+  const s = stroke; stroke = null;
+  let changed = false;
+  for (let i = 0; i < s.work.length; i++) if (s.work[i] !== s.before[i]) { changed = true; break; }
+  if (!changed) { drawView(); return; }
+  S.frames[s.frame].cels[s.layer] = s.work;
+  S.canUndo = true; S.canRedo = false;
+  render(); updateThumb(s.frame);
+  pending++;
+  try {
+    const r = await api("/api/cel", {sprite: S.name, frame: s.frame, layer: s.layer, data: bytesToB64(s.work)});
+    spriteRevLoaded = r.rev;
+  } catch (e) { toast("Could not save: " + e.message, true); await loadSprite(S.name, true); }
+  finally { pending--; }
+}
+
+// ---------- commands ----------
+async function act(name, args, after) {
+  if (!S) return;
+  try { await tool_(name, Object.assign({sprite: S.name}, args)); if (after) after(); await loadSprite(S.name, true); render(true); }
+  catch (e) { /* toast shown */ }
+}
+$("btnUndo").onclick = () => act("undo", {});
+$("btnRedo").onclick = () => act("redo", {});
+$("fAdd").onclick = () => act("add_frame", {at: cur.frame + 1}, () => cur.frame++);
+$("fDup").onclick = () => act("add_frame", {copy_from: cur.frame, at: cur.frame + 1}, () => cur.frame++);
+$("fDel").onclick = () => { if (S && S.frames.length > 1 && confirm(`Delete frame ${cur.frame}?`)) act("delete_frame", {frame: cur.frame}, () => cur.frame = Math.max(0, cur.frame - 1)); };
+$("fLeft").onclick = () => { if (S && cur.frame > 0) act("move_frame", {frame: cur.frame, to: cur.frame - 1}, () => cur.frame--); };
+$("fRight").onclick = () => { if (S && cur.frame < S.frames.length - 1) act("move_frame", {frame: cur.frame, to: cur.frame + 1}, () => cur.frame++); };
+$("fDur").onchange = () => { const v = parseInt($("fDur").value); if (v > 0) act("set_frame_duration", {frame: cur.frame, duration_ms: v}); };
+$("fDurAll").onclick = () => { const v = parseInt($("fDur").value); if (v > 0) act("set_frame_duration", {all_frames: true, duration_ms: v}); };
+$("lAdd").onclick = () => {
+  if (!S) return;
+  let n = S.layers.length + 1; while (S.layers.some(l => l.name === "Layer " + n)) n++;
+  act("add_layer", {name: "Layer " + n, at: cur.layer + 1}, () => cur.layer++);
+};
+$("palAdd").onclick = () => { if (S) act("set_palette", {colors: S.palette.map(hex).concat([hex(color)])}); };
+$("spriteSel").onchange = e => { if (e.target.value) loadSprite(e.target.value); };
+$("zoomIn").onclick = () => setZoom(zoom + (zoom < 8 ? 1 : 4));
+$("zoomOut").onclick = () => setZoom(zoom - (zoom <= 8 ? 1 : 4));
+function setZoom(z) { zoom = Math.max(1, Math.min(64, z)); if (S) render(); }
+$("stage").addEventListener("wheel", e => { if (!S) return; e.preventDefault(); setZoom(zoom + (e.deltaY < 0 ? 1 : -1) * (zoom < 8 ? 1 : 2)); }, {passive: false});
+document.querySelectorAll("#tools [data-tool]").forEach(b => b.onclick = () => { tool = b.dataset.tool; render(); });
+$("tFilled").onclick = () => { filled = !filled; render(); };
+$("tMirX").onclick = () => { mirX = !mirX; render(); };
+$("tMirY").onclick = () => { mirY = !mirY; render(); };
+$("tGrid").onclick = () => { showGrid = !showGrid; render(); };
+$("tOnion").onclick = () => { onion = !onion; render(); };
+$("playBtn").onclick = () => { playing = !playing; if (S) restartPreview(); };
+$("colorInput").oninput = e => { const h = e.target.value; setColor([parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), +$("alpha").value]); };
+$("alpha").oninput = e => setColor([color[0], color[1], color[2], +e.target.value]);
+$("btnRef").onclick = $("refOpen").onclick = () => window.open("/reference", "pixelart_reference", "width=1300,height=900");
+$("refSel").onchange = showRef;
+function showRef() {
+  const n = $("refSel").value, img = $("refimg");
+  if (!n) { img.style.display = "none"; return; }
+  img.src = `/api/reference?name=${encodeURIComponent(n)}&token=${TOKEN}&t=${Date.now()}`;
+  img.style.display = "block";
+}
+$("refimg").onclick = () => window.open("/reference#" + encodeURIComponent($("refSel").value), "pixelart_reference", "width=1300,height=900");
+
+// ---------- modals ----------
+function modal(html, onOk) {
+  $("modalBox").innerHTML = html;
+  $("modal").classList.add("show");
+  const close = () => $("modal").classList.remove("show");
+  const ok = $("modalBox").querySelector("[data-ok]"), cancel = $("modalBox").querySelector("[data-cancel]");
+  if (cancel) cancel.onclick = close;
+  if (ok) ok.onclick = async () => { ok.disabled = true; try { if (await onOk() !== false) close(); } catch (e) { toast(e.message, true); } ok.disabled = false; };
+  const first = $("modalBox").querySelector("input,select"); if (first) first.focus();
+}
+function openNew() {
+  modal(`<h2>New sprite</h2>
+    <div class="row"><label>Name</label><input type="text" id="nName" value="spr_new" style="flex:1"></div>
+    <div class="row"><label>Size</label><input type="number" id="nW" value="32" min="1" max="1024"> × <input type="number" id="nH" value="32" min="1" max="1024"></div>
+    <div class="row"><label>Frames</label><input type="number" id="nF" value="1" min="1" max="256"> <span class="kbd">at</span> <input type="number" id="nD" value="100" min="1"> <span class="kbd">ms each</span></div>
+    <div class="row"><label>Palette</label><select id="nP"><option value="">none (free colors)</option>${PALETTES.map(p => `<option ${p === "pico8" ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+    <div class="kbd">Names follow GameMaker rules: letters, digits and _, like spr_player_run.</div>
+    <div class="btns"><button data-cancel>Cancel</button><button class="primary" data-ok>Create</button></div>`,
+    async () => {
+      const name = $("nName").value.trim();
+      await tool_("new_sprite", {name, width: +$("nW").value, height: +$("nH").value, frames: +$("nF").value,
+        frame_duration_ms: +$("nD").value, palette: $("nP").value || undefined});
+      await loadSprite(name);
+    });
+}
+$("btnNew").onclick = openNew;
+$("btnResize").onclick = () => {
+  if (!S) return;
+  modal(`<h2>Canvas size</h2>
+    <div class="row"><label>Size</label><input type="number" id="rW" value="${S.width}" min="1" max="1024"> × <input type="number" id="rH" value="${S.height}" min="1" max="1024"></div>
+    <div class="row"><label>Keep art at</label><select id="rA">${["center", "top-left", "top-center", "top-right", "center-left", "center-right", "bottom-left", "bottom-center", "bottom-right"].map(a => `<option>${a}</option>`).join("")}</select></div>
+    <div class="kbd">Pixels are not scaled: the canvas is cropped or padded.</div>
+    <div class="btns"><button data-cancel>Cancel</button><button class="primary" data-ok>Apply</button></div>`,
+    async () => { await tool_("resize_canvas", {sprite: S.name, width: +$("rW").value, height: +$("rH").value, anchor: $("rA").value}); await loadSprite(S.name, true); fitZoom(); render(true); });
+};
+$("btnDelSprite").onclick = async () => {
+  if (!S || !confirm(`Delete sprite "${S.name}" from the studio? Exported files stay where they are.`)) return;
+  await api("/api/sprite_delete", {name: S.name}); S = null; render();
+};
+$("btnExport").onclick = () => {
+  if (!S) return;
+  const multi = S.frames.length > 1;
+  const f = [["strip", "PNG strip (&lt;name&gt;_stripN.png) for GameMaker", multi], ["png", "Single PNG (frame 0)", !multi], ["sheet", "Sprite sheet + JSON", false],
+             ["frames", "One PNG per frame", false], ["aseprite", ".aseprite file (layers kept)", true]];
+  modal(`<h2>Export ${esc(S.name)}</h2>${f.map(([k, l, on]) => `<div class="row"><label style="width:auto"><input type="checkbox" data-fmt="${k}" ${on ? "checked" : ""}> ${l}</label></div>`).join("")}
+    <div class="row"><label>Scale</label><input type="number" id="eS" value="1" min="1" max="16"> <span class="kbd">keep 1 for GameMaker</span></div>
+    <div class="btns"><button data-cancel>Close</button><button class="primary" data-ok>Export</button></div>`,
+    async () => {
+      const formats = [...document.querySelectorAll("[data-fmt]")].filter(c => c.checked).map(c => c.dataset.fmt);
+      if (!formats.length) { toast("Pick at least one format", true); return false; }
+      const text = await tool_("export", {sprite: S.name, formats, scale: +$("eS").value});
+      modal(`<h2>Exported</h2><pre>${esc(text)}</pre><div class="btns"><button class="primary" data-cancel>OK</button></div>`);
+      return false;
+    });
+};
+
+$("btnQuit").onclick = async () => {
+  if (!confirm("Quit PixelArt Studio? Your sprites are saved. AI apps keep working and you can reopen the studio any time.")) return;
+  try { await api("/api/quit", {}); } catch (e) {}
+  document.body.innerHTML = "<div style='display:flex;height:100vh;align-items:center;justify-content:center;color:#9a9aa8'>PixelArt Studio has quit. You can close this window.</div>";
+  setTimeout(() => window.close(), 300);
+};
+
+// ---------- keyboard ----------
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input,select,textarea") || $("modal").classList.contains("show")) {
+    if (e.key === "Escape") $("modal").classList.remove("show");
+    if (e.key === "Enter" && $("modal").classList.contains("show")) { const ok = $("modalBox").querySelector("[data-ok]"); if (ok) ok.click(); }
+    return;
+  }
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); (e.shiftKey ? $("btnRedo") : $("btnUndo")).click(); return; }
+  if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); $("btnRedo").click(); return; }
+  if (mod) return;
+  const k = e.key;
+  const tools = {b: "pencil", e: "eraser", g: "fill", l: "line", r: "rect", o: "ellipse", i: "picker"};
+  if (tools[k.toLowerCase()]) { tool = tools[k.toLowerCase()]; render(); }
+  else if (k === "f") $("tFilled").click();
+  else if (k === "m") $("tMirX").click();
+  else if (k === "n") $("tOnion").click();
+  else if (k === "#") $("tGrid").click();
+  else if (k === "d") $("fDup").click();
+  else if (k === " ") { e.preventDefault(); $("playBtn").click(); }
+  else if (k === "+" || k === "=") setZoom(zoom + (zoom < 8 ? 1 : 4));
+  else if (k === "-") setZoom(zoom - (zoom <= 8 ? 1 : 4));
+  else if ((k === "ArrowLeft" || k === ",") && S) { cur.frame = (cur.frame - 1 + S.frames.length) % S.frames.length; render(true); }
+  else if ((k === "ArrowRight" || k === ".") && S) { cur.frame = (cur.frame + 1) % S.frames.length; render(true); }
+  else if (k === "ArrowUp" && S) { cur.layer = Math.min(S.layers.length - 1, cur.layer + 1); renderLayers(); }
+  else if (k === "ArrowDown" && S) { cur.layer = Math.max(0, cur.layer - 1); renderLayers(); }
+});
+window.addEventListener("resize", () => { if (S) drawView(); });
+
+setColor([0, 0, 0, 255]);
+render();
+poll();
+</script>
+</body>
+</html>

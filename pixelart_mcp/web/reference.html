@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reference – PixelArt Studio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#17171c;--panel:#202027;--panel2:#2a2a33;--line:#34343f;--text:#e6e6ea;--dim:#9a9aa8;--accent:#7c6cff;--danger:#ff6b6b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:var(--text)}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 9px;cursor:pointer;white-space:nowrap}
+button:hover{background:#31313c}
+button.on,button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+select,input[type=text]{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.bar{height:46px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line);white-space:nowrap;overflow-x:auto}
+.bar .sep{width:1px;height:24px;background:var(--line);margin:0 4px}
+.lbl{color:var(--dim);font-size:12px}
+.brand{font-weight:700}.brand span{color:#a99dff}
+.stage{position:absolute;top:46px;left:0;right:0;bottom:26px;display:flex;align-items:center;justify-content:center;background:#121216}
+#board{background:#fff;box-shadow:0 0 0 1px #000,0 10px 40px #000a;touch-action:none;cursor:crosshair}
+.foot{position:absolute;left:0;right:0;bottom:0;height:26px;display:flex;align-items:center;gap:14px;padding:0 10px;background:var(--panel);border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+.swatch{width:22px;height:22px;border-radius:5px;border:1px solid #0008;cursor:pointer;flex:none}
+#color{width:34px;height:28px;padding:0;border:none;background:none;cursor:pointer}
+.float-tip{position:absolute;top:56px;left:50%;transform:translateX(-50%);background:#2d2540;border:1px solid var(--accent);padding:6px 12px;border-radius:8px;display:none}
+.toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#24242c;border:1px solid var(--line);padding:7px 12px;border-radius:8px;opacity:0;transition:opacity .25s;pointer-events:none}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="brand">Reference <span>Sketch</span></div>
+  <div class="sep"></div>
+  <input type="text" id="name" value="sketch 1" title="Name (the AI sees it under this name)" style="width:140px">
+  <select id="boards" title="Open a saved sketch"><option value="">open…</option></select>
+  <button id="newBtn" title="New blank sketch">New</button>
+  <button id="saveBtn" class="primary" title="Save (Ctrl/Cmd+S). Saved sketches are what the AI can look at.">Save</button>
+  <button id="delBtn" title="Delete this sketch">🗑</button>
+  <div class="sep"></div>
+  <button data-tool="brush" class="on" title="Brush (B)">✏️ Brush</button>
+  <button data-tool="eraser" title="Eraser (E)">⌫ Eraser</button>
+  <button data-tool="line" title="Straight line (L)">╱ Line</button>
+  <div class="sep"></div>
+  <input type="color" id="color" value="#222034" title="Color">
+  <span id="quick" style="display:flex;gap:4px"></span>
+  <span class="lbl">size</span><input type="range" id="size" min="1" max="80" value="6" style="width:90px">
+  <span class="lbl">opacity</span><input type="range" id="opacity" min="5" max="100" value="100" style="width:70px">
+  <div class="sep"></div>
+  <button id="undoBtn" title="Undo (Ctrl/Cmd+Z)">↶</button>
+  <button id="redoBtn" title="Redo (Ctrl/Cmd+Shift+Z)">↷</button>
+  <button id="imgBtn" title="Add a picture (or paste / drag one in)">🖼 Image</button>
+  <input type="file" id="file" accept="image/*" style="display:none">
+  <button id="clearBtn" title="Clear the board">Clear</button>
+</div>
+<div class="stage" id="stage"><canvas id="board" width="1200" height="800"></canvas></div>
+<div class="float-tip" id="floatTip">Drag to move · scroll to resize · <b>Enter</b> or <button id="placeBtn" class="primary" style="padding:2px 8px">Place</button> · Esc to cancel</div>
+<div class="foot"><span id="saved">Not saved yet</span><span>Paste or drop images to trace over. Sketches save automatically once named; ask the AI to "look at my reference <i>name</i>".</span></div>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = id => document.getElementById(id);
+const board = $("board"), g = board.getContext("2d");
+let tool = "brush", drawing = null, undo = [], redo = [], dirty = false, saveTimer = null, floating = null, scale = 1;
+const QUICK = ["#000000", "#222034", "#ffffff", "#ac3232", "#df7126", "#fbf236", "#6abe30", "#5b6ee1", "#76428a", "#8f563b", "#9badb7"];
+
+async function api(path, body) {
+  const opt = {headers: {"X-Token": TOKEN, "Content-Type": "application/json"}};
+  if (body !== undefined) { opt.method = "POST"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt); const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText); return j;
+}
+function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200); }
+
+function blank() { g.save(); g.globalCompositeOperation = "source-over"; g.globalAlpha = 1; g.fillStyle = "#fff"; g.fillRect(0, 0, board.width, board.height); g.restore(); }
+function fit() {
+  const st = $("stage"); scale = Math.min((st.clientWidth - 30) / board.width, (st.clientHeight - 30) / board.height, 1.5);
+  board.style.width = board.width * scale + "px"; board.style.height = board.height * scale + "px";
+}
+function pos(e) { const r = board.getBoundingClientRect(); return {x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale, p: e.pointerType === "pen" ? Math.max(0.15, e.pressure || 0.5) : 1}; }
+function snapshot() { undo.push(g.getImageData(0, 0, board.width, board.height)); if (undo.length > 40) undo.shift(); redo = []; }
+function changed() { dirty = true; $("saved").textContent = "Unsaved changes"; clearTimeout(saveTimer); saveTimer = setTimeout(() => save(true), 1500); }
+
+function strokeStyle(pressure) {
+  g.lineCap = g.lineJoin = "round";
+  g.lineWidth = +$("size").value * pressure;
+  if (tool === "eraser") { g.globalCompositeOperation = "source-over"; g.strokeStyle = "#fff"; g.globalAlpha = 1; }
+  else { g.globalCompositeOperation = "source-over"; g.strokeStyle = $("color").value; g.globalAlpha = +$("opacity").value / 100; }
+}
+board.addEventListener("pointerdown", e => {
+  if (floating) { floating.drag = {x: e.clientX, y: e.clientY, ox: floating.x, oy: floating.y}; board.setPointerCapture(e.pointerId); return; }
+  if (e.button !== 0) return;
+  board.setPointerCapture(e.pointerId);
+  snapshot();
+  const p = pos(e);
+  drawing = {pts: [p], base: g.getImageData(0, 0, board.width, board.height)};
+  if (tool !== "line") { strokeStyle(p.p); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + 0.01, p.y); g.stroke(); }
+});
+board.addEventListener("pointermove", e => {
+  if (floating && floating.drag) {
+    floating.x = floating.drag.ox + (e.clientX - floating.drag.x) / scale; floating.y = floating.drag.oy + (e.clientY - floating.drag.y) / scale; drawFloating(); return;
+  }
+  if (!drawing) return;
+  const p = pos(e), pts = drawing.pts;
+  if (tool === "line") {
+    g.putImageData(drawing.base, 0, 0); strokeStyle(1);
+    g.beginPath(); g.moveTo(pts[0].x, pts[0].y); g.lineTo(p.x, p.y); g.stroke(); drawing.end = p; return;
+  }
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of evs) {
+    const q = pos(ev), last = pts[pts.length - 1];
+    const mid = {x: (last.x + q.x) / 2, y: (last.y + q.y) / 2};
+    strokeStyle((last.p + q.p) / 2);
+    g.beginPath(); g.moveTo(drawing.lastMid ? drawing.lastMid.x : last.x, drawing.lastMid ? drawing.lastMid.y : last.y);
+    g.quadraticCurveTo(last.x, last.y, mid.x, mid.y); g.stroke();
+    drawing.lastMid = mid; pts.push(q);
+  }
+});
+function endStroke() {
+  if (floating && floating.drag) { floating.drag = null; return; }
+  if (!drawing) return;
+  drawing = null; g.globalAlpha = 1; changed();
+}
+board.addEventListener("pointerup", endStroke);
+board.addEventListener("pointercancel", endStroke);
+
+// ---- images (paste, drop, pick) as a floating layer until placed ----
+function addImage(blob) {
+  const img = new Image();
+  img.onload = () => {
+    const s = Math.min(1, (board.width * 0.8) / img.width, (board.height * 0.8) / img.height);
+    floating = {img, w: img.width * s, h: img.height * s, x: (board.width - img.width * s) / 2, y: (board.height - img.height * s) / 2,
+                base: g.getImageData(0, 0, board.width, board.height)};
+    $("floatTip").style.display = "block"; drawFloating();
+  };
+  img.src = URL.createObjectURL(blob);
+}
+function drawFloating() {
+  g.putImageData(floating.base, 0, 0);
+  g.globalAlpha = 1; g.drawImage(floating.img, floating.x, floating.y, floating.w, floating.h);
+  g.save(); g.setLineDash([8, 6]); g.strokeStyle = "#7c6cff"; g.lineWidth = 2 / scale; g.strokeRect(floating.x, floating.y, floating.w, floating.h); g.restore();
+}
+function placeFloating(cancel) {
+  if (!floating) return;
+  g.putImageData(floating.base, 0, 0);
+  if (!cancel) { snapshot(); g.drawImage(floating.img, floating.x, floating.y, floating.w, floating.h); changed(); }
+  floating = null; $("floatTip").style.display = "none";
+}
+board.addEventListener("wheel", e => {
+  if (!floating) return; e.preventDefault();
+  const k = e.deltaY < 0 ? 1.08 : 1 / 1.08, cx = floating.x + floating.w / 2, cy = floating.y + floating.h / 2;
+  floating.w *= k; floating.h *= k; floating.x = cx - floating.w / 2; floating.y = cy - floating.h / 2; drawFloating();
+}, {passive: false});
+$("placeBtn").onclick = () => placeFloating(false);
+document.addEventListener("paste", e => { for (const it of e.clipboardData.items) if (it.type.startsWith("image/")) { addImage(it.getAsFile()); e.preventDefault(); return; } });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => { e.preventDefault(); const f = [...e.dataTransfer.files].find(f => f.type.startsWith("image/")); if (f) addImage(f); });
+$("imgBtn").onclick = () => $("file").click();
+$("file").onchange = e => { if (e.target.files[0]) addImage(e.target.files[0]); e.target.value = ""; };
+
+// ---- boards ----
+async function refreshList(select) {
+  const st = await api("/api/state");
+  $("boards").innerHTML = "<option value=''>open…</option>" + st.references.map(n => `<option>${n.replace(/[&<>"]/g, "")}</option>`).join("");
+  if (select) $("boards").value = select;
+}
+async function save(auto) {
+  if (floating) { if (auto) return; placeFloating(false); }
+  const name = $("name").value.trim();
+  if (!/^[A-Za-z0-9_\- ]{1,64}$/.test(name)) { if (!auto) toast("Name: letters, digits, spaces, - and _"); return; }
+  try {
+    await api("/api/reference", {name, data: board.toDataURL("image/png")});
+    dirty = false; $("saved").textContent = `Saved as "${name}" · ${new Date().toLocaleTimeString()}`;
+    await refreshList(name);
+    if (!auto) toast("Saved — the AI can now see it as \"" + name + "\"");
+  } catch (e) { toast("Save failed: " + e.message); }
+}
+async function load(name) {
+  if (!name) return;
+  if (dirty && !confirm("Discard unsaved changes?")) { $("boards").value = ""; return; }
+  const img = new Image();
+  img.onload = () => {
+    board.width = img.width; board.height = img.height; blank(); g.drawImage(img, 0, 0); fit();
+    undo = []; redo = []; dirty = false; $("name").value = name; $("saved").textContent = `Opened "${name}"`; $("boards").value = name;
+  };
+  img.src = `/api/reference?name=${encodeURIComponent(name)}&token=${TOKEN}&t=${Date.now()}`;
+}
+$("boards").onchange = e => load(e.target.value);
+$("saveBtn").onclick = () => save(false);
+$("newBtn").onclick = async () => {
+  if (dirty && !confirm("Discard unsaved changes?")) return;
+  const st = await api("/api/state"); let n = 1; while (st.references.includes("sketch " + n)) n++;
+  board.width = 1200; board.height = 800; blank(); fit(); undo = []; redo = []; dirty = false;
+  $("name").value = "sketch " + n; $("saved").textContent = "New sketch"; $("boards").value = "";
+};
+$("delBtn").onclick = async () => {
+  const name = $("name").value.trim();
+  if (!confirm(`Delete the sketch "${name}"?`)) return;
+  await api("/api/reference_delete", {name}); toast("Deleted"); dirty = false; await refreshList(); $("newBtn").click();
+};
+$("clearBtn").onclick = () => { snapshot(); blank(); changed(); };
+$("undoBtn").onclick = () => { if (!undo.length) return; redo.push(g.getImageData(0, 0, board.width, board.height)); g.putImageData(undo.pop(), 0, 0); changed(); };
+$("redoBtn").onclick = () => { if (!redo.length) return; undo.push(g.getImageData(0, 0, board.width, board.height)); g.putImageData(redo.pop(), 0, 0); changed(); };
+document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+function setTool(t) { tool = t; document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t)); }
+$("quick").innerHTML = QUICK.map(c => `<div class="swatch" style="background:${c}" data-c="${c}" title="${c}"></div>`).join("");
+$("quick").onclick = e => { if (e.target.dataset.c) { $("color").value = e.target.dataset.c; if (tool === "eraser") setTool("brush"); } };
+document.addEventListener("keydown", e => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(false); return; }
+  if (e.target.matches("input[type=text]")) { if (e.key === "Enter") { e.target.blur(); save(false); } return; }
+  if (floating && e.key === "Enter") return placeFloating(false);
+  if (floating && e.key === "Escape") return placeFloating(true);
+  if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(false); }
+  else if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); (e.shiftKey ? $("redoBtn") : $("undoBtn")).click(); }
+  else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); $("redoBtn").click(); }
+  else if (!mod && e.key === "b") setTool("brush");
+  else if (!mod && e.key === "e") setTool("eraser");
+  else if (!mod && e.key === "l") setTool("line");
+  else if (e.key === "[") $("size").value = Math.max(1, +$("size").value - 2);
+  else if (e.key === "]") $("size").value = Math.min(80, +$("size").value + 2);
+});
+window.addEventListener("resize", fit);
+window.addEventListener("beforeunload", e => { if (dirty) { save(true); } });
+
+blank(); fit();
+refreshList().then(() => { const h = decodeURIComponent(location.hash.slice(1)); if (h) load(h); });
+</script>
+</body>
+</html>

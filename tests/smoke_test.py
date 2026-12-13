@@ -19,9 +19,12 @@ sys.path.insert(0, str(ROOT))
 from pixelart_mcp import png  # noqa: E402
 
 
+HOME = tempfile.mkdtemp(prefix="pixelart_home_")  # isolated settings: never talk to a real running studio
+
+
 class Client:
     def __init__(self, cmd, out):
-        env = dict(os.environ, PYTHONPATH=str(ROOT))
+        env = dict(os.environ, PYTHONPATH=str(ROOT), PIXELART_HOME=HOME)
         self.p = subprocess.Popen(cmd + ["--out", out], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, env=env)
         self.next_id = 1
@@ -169,10 +172,89 @@ def main():
         assert "spr_slime: 16x16, 4 frame(s), 2 layer(s)" in listing, listing
         c.tool("open_sprite", name="spr_slime")
         c.tool("outline", all_frames=True, color="#29adff", diagonal=True)
+        c.tool("undo")
+        c.tool("redo")
+        c.tool("move_frame", frame=0, to=3)
+        c.tool("move_frame", frame=3, to=0)
         print(res)
-        print("OK - all checks passed. Output in", out)
     finally:
         c.close()
+    studio_test(cmd, out)
+    print("OK - all checks passed. Output in", out)
+
+
+def studio_test(cmd, out):
+    """Start the studio hub and check that MCP calls go through it and the web API works."""
+    import time
+    import urllib.error
+    import urllib.request
+    env = dict(os.environ, PYTHONPATH=str(ROOT), PIXELART_HOME=HOME)
+    hub = subprocess.Popen(cmd + ["--studio", "--no-window", "--port", "47911", "--out", out],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
+    try:
+        info_path = Path(HOME) / "studio.json"
+        for _ in range(100):
+            if info_path.exists():
+                break
+            time.sleep(0.1)
+        info = json.loads(info_path.read_text())
+        base = f"http://127.0.0.1:{info['port']}"
+
+        def http(path, body=None, token=info["token"], host=None):
+            req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(),
+                                         method="POST" if body is not None else "GET")
+            if token:
+                req.add_header("X-Token", token)
+            if host:
+                req.add_header("Host", host)
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    data = r.read()
+                    return r.status, (json.loads(data) if r.headers.get_content_type() == "application/json" else data)
+            except urllib.error.HTTPError as e:
+                return e.code, None
+
+        for _ in range(50):
+            try:
+                if http("/api/ping")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.1)
+        assert http("/api/state", token="wrong")[0] == 401
+        assert http("/api/state", host="evil.example:47911")[0] == 403
+        code, page = http("/", token=None)
+        assert code == 200 and info["token"].encode() in page and b"PixelArt Studio" in page
+        assert http("/reference", token=None)[0] == 200
+
+        # an MCP client now forwards to the studio
+        c = Client(cmd, out)
+        c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "smoke", "version": "0"}})
+        c.tool("new_sprite", name="spr_live", width=8, height=8, palette="db16")
+        c.tool("draw_shapes", shapes=[{"type": "rect", "x": 0, "y": 0, "w": 8, "h": 8, "color": "c", "filled": False}])
+        st = http("/api/state")[1]
+        assert any(s["name"] == "spr_live" for s in st["sprites"]), st
+        assert [a["tool"] for a in st["activity"] if a["source"] == "AI"][-2:] == ["new_sprite", "draw_shapes"], st["activity"]
+        sp = http("/api/sprite?name=spr_live")[1]
+        assert sp["width"] == 8 and len(sp["frames"]) == 1
+
+        # the user paints a pixel in the studio; the AI sees it
+        cel = bytearray(base64.b64decode(sp["frames"][0]["cels"][0]))
+        cel[(4 * 8 + 4) * 4:(4 * 8 + 4) * 4 + 4] = bytes((255, 0, 0, 255))
+        assert http("/api/cel", {"sprite": "spr_live", "frame": 0, "layer": 0, "data": base64.b64encode(bytes(cel)).decode()})[0] == 200
+        px = json.loads(c.tool("get_pixels", sprite="spr_live")[0]["text"])
+        assert px["legend"][px["rows"][4][4]] == "#ff0000", px
+
+        # references: saved by the user, read by the AI
+        ref_png = png.encode(4, 4, bytes((10, 20, 30, 255)) * 16)
+        assert http("/api/reference", {"name": "my knight", "data": "data:image/png;base64," + base64.b64encode(ref_png).decode()})[0] == 200
+        assert "my knight: 4x4" in c.tool("list_references")[0]["text"]
+        img = c.tool("get_reference", name="my knight")
+        assert img[0]["type"] == "image" and base64.b64decode(img[0]["data"]) == ref_png
+        assert http("/api/reference", {"name": "../evil", "data": base64.b64encode(ref_png).decode()})[0] == 400
+        c.close()
+    finally:
+        hub.terminate()
+        hub.wait(timeout=10)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import traceback
 from pathlib import Path
 
 from . import __version__
+from . import studio
 from .canvas import SpriteError
 from .tools import INSTRUCTIONS, TOOLS, Workspace
 
@@ -27,6 +28,18 @@ def default_out_dir():
 class Server:
     def __init__(self, out_dir):
         self.ws = Workspace(out_dir)
+        self.ws.studio_opener = self._open_studio
+
+    def _open_studio(self, page, sprite):
+        info = studio.studio_alive()
+        if info:
+            studio._request(info, "/api/open", {"page": page, "sprite": sprite}, timeout=10)
+            return f"Opened PixelArt Studio ({page}): {studio.studio_url(info, page, sprite)}"
+        info = studio.launch_studio_process(self.ws.out_dir, page, sprite)
+        if not info:
+            raise SpriteError("the studio did not start; the user can start it by double-clicking pixelart-mcp")
+        return (f"Started PixelArt Studio ({page}): {studio.studio_url(info, page, sprite)}. "
+                "From now on every tool call shows up live in the editor.")
 
     def handle(self, msg):
         """Return a response dict, or None for notifications."""
@@ -61,6 +74,13 @@ class Server:
         return {"jsonrpc": "2.0", "id": mid, "result": result}
 
     def call_tool(self, name, args):
+        # While the studio is open it owns the sprites: forward the call so the editor updates live.
+        info = studio.read_studio_info()
+        if info and name != "open_studio":
+            try:
+                return studio.call_studio(info, name, args)
+            except (OSError, ValueError) as e:
+                log(f"studio not reachable ({e}); working locally")
         try:
             content = self.ws.call(name, args)
             return {"content": content, "isError": False}
@@ -102,8 +122,21 @@ def main(argv=None):
     ap.add_argument("--version", action="version", version=f"pixelart-mcp {__version__}")
     ap.add_argument("--print-config", action="store_true",
                     help="Print the JSON snippet to paste into Claude Desktop / Gemini CLI settings, then exit.")
+    ap.add_argument("--studio", action="store_true",
+                    help="Open PixelArt Studio, the editor window (the default when started from a terminal or by double-click).")
+    ap.add_argument("--mcp", action="store_true", help="Run as an MCP stdio server even when started from a terminal.")
+    ap.add_argument("--page", default="editor", choices=["editor", "reference"], help=argparse.SUPPRESS)
+    ap.add_argument("--sprite", help=argparse.SUPPRESS)
+    ap.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--no-window", action="store_true", help="Studio: don't open a window.")
+    ap.add_argument("--port", type=int, help="Studio: port to listen on (default 47823).")
     args = ap.parse_args(argv)
-    out = Path(args.out).expanduser() if args.out else default_out_dir()
+    if args.out:
+        out = Path(args.out).expanduser()
+    elif os.environ.get("PIXELART_OUT"):
+        out = default_out_dir()
+    else:
+        out = studio.remembered_out_dir() or default_out_dir()
     if args.print_config:
         exe = sys.executable if getattr(sys, "frozen", False) else None
         entry = {"command": exe, "args": ["--out", str(out)]} if exe else \
@@ -111,6 +144,12 @@ def main(argv=None):
              "env": {"PYTHONPATH": str(Path(__file__).resolve().parent.parent)}}
         print(json.dumps({"mcpServers": {"pixelart": entry}}, indent=2))
         return
+    interactive = sys.stdin is not None and sys.stdin.isatty()
+    if args.studio or (interactive and not args.mcp):
+        studio.run_studio(out, args.page, args.sprite, background=args.background,
+                          open_ui=not args.no_window, port=args.port)
+        return
+    studio.remember_out_dir(out)
     try:
         serve(out)
     except KeyboardInterrupt:

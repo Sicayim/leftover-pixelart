@@ -1,0 +1,453 @@
+"""PixelArt Studio: a local editor window that shares sprites live with the AI.
+
+The studio process runs a small HTTP server on 127.0.0.1 and owns the sprites while it is open.
+MCP server processes (started by Claude Desktop, Gemini CLI, ...) find it through
+~/.pixelart-mcp/studio.json and forward every tool call to it, so the editor shows each AI
+change as it happens and the user's own painting goes to the same sprites.
+"""
+import base64
+import binascii
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
+
+from . import __version__
+from .canvas import SpriteError
+from .tools import REF_NAME_RE, Workspace
+
+SETTINGS_DIR = Path(os.environ.get("PIXELART_HOME") or (Path.home() / ".pixelart-mcp")).expanduser()
+STUDIO_FILE = SETTINGS_DIR / "studio.json"
+CONFIG_FILE = SETTINGS_DIR / "config.json"
+DEFAULT_PORT = 47823
+WEB_DIR = Path(__file__).resolve().parent / "web"
+IDLE_EXIT_SECONDS = 30 * 60
+MAX_BODY = 64 * 1024 * 1024
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
+
+
+def log(*args):
+    try:
+        print("[pixelart-studio]", *args, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+# ---- settings shared by the MCP server and the studio ----------------------
+
+def remember_out_dir(out):
+    try:
+        SETTINGS_DIR.mkdir(parents=True, exist_ok=True)
+        CONFIG_FILE.write_text(json.dumps({"out": str(out)}), "utf-8")
+    except OSError:
+        pass
+
+
+def remembered_out_dir():
+    try:
+        return Path(json.loads(CONFIG_FILE.read_text("utf-8"))["out"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def read_studio_info():
+    try:
+        info = json.loads(STUDIO_FILE.read_text("utf-8"))
+        return info if "port" in info and "token" in info else None
+    except (OSError, ValueError):
+        return None
+
+
+def _request(info, path, body=None, source=None, timeout=120):
+    url = f"http://127.0.0.1:{info['port']}{path}"
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET")
+    req.add_header("X-Token", info["token"])
+    req.add_header("Content-Type", "application/json")
+    if source:
+        req.add_header("X-Source", source)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def studio_alive(info=None):
+    info = info or read_studio_info()
+    if not info:
+        return None
+    try:
+        if _request(info, "/api/ping", timeout=1.0).get("ok"):
+            return info
+    except (OSError, ValueError, urllib.error.URLError):
+        pass
+    return None
+
+
+def call_studio(info, name, args):
+    """Forward an MCP tool call to the running studio. Raises OSError if it is not reachable."""
+    return _request(info, "/api/tool", {"name": name, "args": args}, source="AI")
+
+
+def studio_url(info, page="editor", sprite=None):
+    base = f"http://127.0.0.1:{info['port']}"
+    if page == "reference":
+        return base + "/reference"
+    return base + "/" + (f"?sprite={quote(sprite)}" if sprite else "")
+
+
+# ---- opening a window --------------------------------------------------------
+
+def _chromium_candidates():
+    if sys.platform == "win32":
+        roots = [os.environ.get(k) for k in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA")]
+        rels = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe",
+                r"BraveSoftware\Brave-Browser\Application\brave.exe"]
+        return [str(Path(r) / rel) for r in roots if r for rel in rels if (Path(r) / rel).exists()]
+    if sys.platform == "darwin":
+        return []
+    return [p for p in (shutil.which(n) for n in ("google-chrome", "chromium", "chromium-browser",
+                                                  "microsoft-edge", "brave-browser")) if p]
+
+
+def open_window(url):
+    """Open url in a chromeless app window (Chrome/Edge app mode), else in the default browser."""
+    args = [f"--app={url}", "--window-size=1440,900"]
+    try:
+        if sys.platform == "darwin":
+            for app in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium", "Arc"):
+                if Path(f"/Applications/{app}.app").exists() or Path.home().joinpath(f"Applications/{app}.app").exists():
+                    subprocess.Popen(["open", "-na", app, "--args", *args],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return
+        else:
+            for exe in _chromium_candidates():
+                subprocess.Popen([exe, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+    except OSError as e:
+        log("could not open app window:", e)
+    webbrowser.open(url)
+
+
+def launch_studio_process(out_dir, page="editor", sprite=None, wait=10.0):
+    """Start the studio as a background process (used by the MCP open_studio tool)."""
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable]
+        cwd = None
+    else:
+        cmd = [sys.executable, "-m", "pixelart_mcp"]
+        cwd = str(Path(__file__).resolve().parent.parent)
+    cmd += ["--studio", "--background", "--out", str(out_dir), "--page", page]
+    if sprite:
+        cmd += ["--sprite", sprite]
+    kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=cwd)
+    if sys.platform == "win32":
+        kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    else:
+        kw["start_new_session"] = True
+    subprocess.Popen(cmd, **kw)
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        info = studio_alive()
+        if info:
+            return info
+        time.sleep(0.2)
+    return None
+
+
+# ---- the hub -----------------------------------------------------------------
+
+class Hub:
+    def __init__(self, out_dir, port, token, background=False):
+        self.ws = Workspace(out_dir)
+        self.port = port
+        self.token = token
+        self.lock = threading.RLock()
+        self.activity = deque(maxlen=60)
+        self.last_seen = time.time()
+        self.background = background
+        self.info = {"port": port, "token": token}
+        self.ws.studio_opener = self._open_from_tool
+        self._next_id = 1
+
+    def _log(self, source, tool, sprite, frame, error, text):
+        self.activity.append({"id": self._next_id, "t": time.time(), "source": source, "tool": tool,
+                              "sprite": sprite, "frame": frame, "error": error, "text": text})
+        self._next_id += 1
+
+    def _open_from_tool(self, page, sprite):
+        url = studio_url(self.info, page, sprite)
+        open_window(url)
+        return f"Opened PixelArt Studio ({page}) at {url}"
+
+    def tool(self, name, args, source):
+        with self.lock:
+            try:
+                content = self.ws.call(name, args or {})
+                result = {"content": content, "isError": False}
+            except (SpriteError, KeyError, TypeError, ValueError, OSError) as e:
+                result = {"content": [{"type": "text", "text": f"Error: {e}"}], "isError": True}
+            text = next((c["text"] for c in result["content"] if c["type"] == "text"), "")
+            sprite = (args or {}).get("sprite") or (args or {}).get("name") or self.ws.active
+            self._log(source, name, sprite if isinstance(sprite, str) else None, (args or {}).get("frame"),
+                      result["isError"], text.splitlines()[0][:200] if text else "")
+            return result
+
+    def state(self):
+        with self.lock:
+            sprites = []
+            for n in self.ws.all_names():
+                try:
+                    sp = self.ws.get(n)
+                except Exception:
+                    continue
+                sprites.append({"name": n, "width": sp.width, "height": sp.height,
+                                "frames": len(sp.frames), "rev": self.ws.revs.get(n, 0)})
+            return {"rev": self.ws.rev, "active": self.ws.active, "sprites": sprites,
+                    "activity": list(self.activity), "references": self.ws.reference_names(),
+                    "out": str(self.ws.out_dir), "version": __version__}
+
+    def sprite_json(self, name):
+        with self.lock:
+            sp = self.ws.get(name)
+            return {"name": sp.name, "width": sp.width, "height": sp.height,
+                    "palette": [list(c) for c in sp.palette], "layers": sp.layers,
+                    "frames": [{"duration": f["duration"],
+                                "cels": [base64.b64encode(bytes(c)).decode() for c in f["cels"]]}
+                               for f in sp.frames],
+                    "rev": self.ws.revs.get(sp.name, 0),
+                    "canUndo": bool(sp.history), "canRedo": bool(sp.future)}
+
+    def set_cel(self, body):
+        with self.lock:
+            sp = self.ws.get(body.get("sprite"))
+            fi = sp.frame_index(int(body.get("frame", 0)))
+            li = sp.layer_index(body.get("layer", 0))
+            data = base64.b64decode(body["data"])
+            if len(data) != sp.width * sp.height * 4:
+                raise SpriteError("cel data has the wrong size (the sprite may have been resized); reload")
+            sp.snapshot()
+            sp.frames[fi]["cels"][li] = bytearray(data)
+            self.ws.save(sp)
+            self.ws.active = sp.name
+            self._log("you", "paint", sp.name, fi, False, f"painted frame {fi}, layer '{sp.layers[li]['name']}'")
+            return {"rev": self.ws.revs[sp.name]}
+
+    def save_reference(self, body):
+        name = str(body.get("name", "")).strip()
+        if not REF_NAME_RE.match(name):
+            raise SpriteError("reference name: letters, digits, spaces, - and _ only (max 64)")
+        data = body.get("data", "")
+        if "," in data:
+            data = data.split(",", 1)[1]
+        raw = base64.b64decode(data)
+        if not raw.startswith(PNG_SIG):
+            raise SpriteError("reference must be a PNG")
+        with self.lock:
+            self.ws.ref_dir.mkdir(parents=True, exist_ok=True)
+            (self.ws.ref_dir / f"{name}.png").write_bytes(raw)
+            self._log("you", "reference", None, None, False, f"saved reference '{name}'")
+        return {"ok": True, "path": str(self.ws.ref_dir / f"{name}.png")}
+
+    def delete_reference(self, body):
+        name = str(body.get("name", ""))
+        if not REF_NAME_RE.match(name):
+            raise SpriteError("bad reference name")
+        p = self.ws.ref_dir / f"{name}.png"
+        if p.exists():
+            p.unlink()
+        return {"ok": True}
+
+    def delete_sprite(self, body):
+        with self.lock:
+            name = body.get("name")
+            self.ws.get(name)
+            self.ws.delete(name)
+        return {"ok": True}
+
+
+def make_handler(hub):
+    allowed_hosts = {f"127.0.0.1:{hub.port}", f"localhost:{hub.port}"}
+    pages = {"/": "editor.html", "/index.html": "editor.html", "/reference": "reference.html"}
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "PixelArtStudio/" + __version__
+
+        def log_message(self, fmt, *args):  # quiet
+            pass
+
+        def _send(self, code, body, ctype="application/json", extra=None):
+            if isinstance(body, (dict, list)):
+                body = json.dumps(body).encode()
+            elif isinstance(body, str):
+                body = body.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _guard(self, api):
+            hub.last_seen = time.time()
+            if self.headers.get("Host") not in allowed_hosts:
+                self._send(403, {"error": "bad host"})
+                return False
+            if api:
+                q = parse_qs(urlparse(self.path).query)
+                tok = self.headers.get("X-Token") or (q.get("token") or [""])[0]
+                if not secrets.compare_digest(tok, hub.token):
+                    self._send(401, {"error": "bad token"})
+                    return False
+            return True
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                raise SpriteError("request too large")
+            return json.loads(self.rfile.read(n) or b"{}")
+
+        def do_GET(self):
+            url = urlparse(self.path)
+            if url.path in pages:
+                if not self._guard(False):
+                    return
+                html = (WEB_DIR / pages[url.path]).read_text("utf-8").replace("__TOKEN__", hub.token)
+                return self._send(200, html, "text/html; charset=utf-8",
+                                  {"Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; "
+                                                              "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"})
+            if not url.path.startswith("/api/") or not self._guard(True):
+                if not url.path.startswith("/api/"):
+                    self._send(404, {"error": "not found"})
+                return
+            q = parse_qs(url.query)
+            try:
+                if url.path == "/api/ping":
+                    return self._send(200, {"ok": True, "version": __version__, "out": str(hub.ws.out_dir)})
+                if url.path == "/api/state":
+                    return self._send(200, hub.state())
+                if url.path == "/api/sprite":
+                    return self._send(200, hub.sprite_json(q.get("name", [None])[0]))
+                if url.path == "/api/reference":
+                    name = q.get("name", [""])[0]
+                    if not REF_NAME_RE.match(name):
+                        raise SpriteError("bad reference name")
+                    p = hub.ws.ref_dir / f"{name}.png"
+                    if not p.is_file():
+                        return self._send(404, {"error": "no such reference"})
+                    return self._send(200, p.read_bytes(), "image/png")
+                self._send(404, {"error": "not found"})
+            except (SpriteError, ValueError, KeyError, OSError) as e:
+                self._send(400, {"error": str(e)})
+
+        def do_POST(self):
+            url = urlparse(self.path)
+            if not self._guard(True):
+                return
+            try:
+                body = self._body()
+                if url.path == "/api/tool":
+                    source = "AI" if self.headers.get("X-Source") == "AI" else "you"
+                    return self._send(200, hub.tool(body.get("name"), body.get("args") or {}, source))
+                if url.path == "/api/cel":
+                    return self._send(200, hub.set_cel(body))
+                if url.path == "/api/reference":
+                    return self._send(200, hub.save_reference(body))
+                if url.path == "/api/reference_delete":
+                    return self._send(200, hub.delete_reference(body))
+                if url.path == "/api/sprite_delete":
+                    return self._send(200, hub.delete_sprite(body))
+                if url.path == "/api/quit":
+                    self._send(200, {"ok": True})
+                    threading.Thread(target=hub.httpd.shutdown, daemon=True).start()
+                    return
+                if url.path == "/api/open":
+                    open_window(studio_url(hub.info, body.get("page", "editor"), body.get("sprite")))
+                    return self._send(200, {"ok": True})
+                self._send(404, {"error": "not found"})
+            except (SpriteError, ValueError, KeyError, OSError, binascii.Error) as e:
+                self._send(400, {"error": str(e)})
+
+    return Handler
+
+
+def _bind(port):
+    for p in range(port, port + 20):
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", p), None), p
+        except OSError:
+            continue
+    raise OSError("no free port for the studio")
+
+
+def run_studio(out_dir, page="editor", sprite=None, background=False, open_ui=True, port=None):
+    existing = studio_alive()
+    if existing:
+        print(f"PixelArt Studio is already running: {studio_url(existing, page, sprite)}", flush=True)
+        if open_ui:
+            open_window(studio_url(existing, page, sprite))
+        return
+    port = port or int(os.environ.get("PIXELART_PORT", DEFAULT_PORT))
+    httpd, port = _bind(port)
+    token = secrets.token_urlsafe(24)
+    hub = Hub(out_dir, port, token, background)
+    if sprite:
+        try:
+            hub.ws.get(sprite)
+            hub.ws.active = sprite
+        except SpriteError:
+            pass
+    hub.httpd = httpd
+    httpd.RequestHandlerClass = make_handler(hub)
+    httpd.daemon_threads = True
+    SETTINGS_DIR.mkdir(parents=True, exist_ok=True)
+    info = {"port": port, "token": token, "pid": os.getpid(), "out": str(hub.ws.out_dir), "version": __version__}
+    STUDIO_FILE.write_text(json.dumps(info), "utf-8")
+    remember_out_dir(hub.ws.out_dir)
+    url = studio_url(info, page, sprite)
+    msg = (f"PixelArt Studio {__version__}\n"
+           f"  Editor:    {url}\n"
+           f"  Reference: {studio_url(info, 'reference')}\n"
+           f"  Sprites:   {hub.ws.out_dir}\n"
+           f"Keep this window open while you use the studio. AI apps connected through MCP draw into it live.\n"
+           f"Press Ctrl+C to quit.")
+    try:
+        print(msg, flush=True)
+    except (OSError, ValueError):
+        pass
+    if open_ui:
+        threading.Timer(0.3, open_window, args=(url,)).start()
+    if background:
+        def watchdog():
+            while True:
+                time.sleep(30)
+                if time.time() - hub.last_seen > IDLE_EXIT_SECONDS:
+                    httpd.shutdown()
+                    return
+        threading.Thread(target=watchdog, daemon=True).start()
+    try:
+        httpd.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+        try:
+            cur = read_studio_info()
+            if cur and cur.get("token") == token:
+                STUDIO_FILE.unlink()
+        except OSError:
+            pass

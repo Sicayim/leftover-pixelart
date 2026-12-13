@@ -47,8 +47,13 @@ jobs:
       - name: Test the built executable
         run: python tests/smoke_test.py ${{ matrix.exe }}
 
-      - name: Zip
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
         run: python -m zipfile -c ${{ matrix.name }}.zip ${{ matrix.exe }} README.md
+
+      - name: Zip (macOS, with PixelArt Studio.app)
+        if: runner.os == 'macOS'
+        run: python -m zipfile -c ${{ matrix.name }}.zip "dist/PixelArt Studio.app" ${{ matrix.exe }} README.md
 
       - uses: actions/upload-artifact@v4
         with:

@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import struct
 from pathlib import Path
 
 from . import aseprite, png
@@ -12,6 +13,7 @@ from .canvas import (INDEX_CHARS, TRANSPARENT, Painter, Sprite, SpriteError, col
 from .palettes import PALETTES
 
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+REF_NAME_RE = re.compile(r"^[A-Za-z0-9_\- ]{1,64}$")
 MAX_SIZE = 1024
 
 # ---- shared schema pieces ---------------------------------------------------
@@ -172,6 +174,22 @@ TOOLS = [
     {"name": "undo",
      "description": "Undo the last change to a sprite (up to 30 steps).",
      "inputSchema": _obj({"sprite": S_SPRITE, "steps": {"type": "integer", "description": "Default 1."}})},
+    {"name": "redo",
+     "description": "Redo the last undone change.",
+     "inputSchema": _obj({"sprite": S_SPRITE})},
+    {"name": "move_frame",
+     "description": "Move a frame to another position in the animation.",
+     "inputSchema": _obj({"sprite": S_SPRITE, "frame": S_FRAME, "to": {"type": "integer"}}, ["frame", "to"])},
+    {"name": "open_studio",
+     "description": ("Open PixelArt Studio, the editor window, on the user's screen. It shows every frame live while you draw, "
+                     "and the user can paint frames themselves. page='reference' opens the sketch page where the user draws references."),
+     "inputSchema": _obj({"page": {"type": "string", "enum": ["editor", "reference"]}, "sprite": S_SPRITE})},
+    {"name": "list_references",
+     "description": "List reference sketches the user drew on the studio's Reference page.",
+     "inputSchema": _obj({})},
+    {"name": "get_reference",
+     "description": "Look at one of the user's reference sketches (returned as an image) to use as a guide.",
+     "inputSchema": _obj({"name": {"type": "string"}}, ["name"])},
     {"name": "export",
      "description": ("Export for GameMaker. Formats: 'strip' (one horizontal PNG named <name>_strip<N>.png, which GameMaker "
                      "splits into N frames automatically on import), 'png' (single image of frame 0), 'frames' (one PNG per frame), "
@@ -201,39 +219,75 @@ TOOLS = [
 INSTRUCTIONS = """Pixel-art editor for making GameMaker sprites.
 Workflow: new_sprite (pick a palette) -> draw with draw_rows (text rows, one char per pixel) and draw_shapes -> preview to look at the result -> fix -> add_frame(copy_from=...) for animation frames and edit them -> export.
 Tips: keep sprites small (16x16, 32x32, 48x48, 64x64). Use a limited palette, a dark outline, 2-3 shades per material, light from the top-left.
-Always call preview after drawing and check the image before exporting. Export writes <name>_stripN.png for GameMaker plus an .aseprite file, and returns the file paths."""
+Always call preview after drawing and check the image before exporting.
+The user may have sketched references in PixelArt Studio: call list_references / get_reference when they mention a sketch or reference.
+open_studio shows the editor window so the user can watch you draw live and touch up frames themselves; their edits are saved to the same sprites. Export writes <name>_stripN.png for GameMaker plus an .aseprite file, and returns the file paths."""
 
 
 class Workspace:
     def __init__(self, out_dir):
         self.out_dir = Path(out_dir).expanduser()
         self.state_dir = self.out_dir / ".pixelart"
+        self.ref_dir = self.out_dir / "references"
         self.sprites = {}
+        self.mtimes = {}
+        self.revs = {}
+        self.rev = 0
         self.active = None
+        self.studio_opener = None  # set by the server: fn(page, sprite) -> message
 
     # ---- sprite lookup & persistence -----------------------------------
+    def _path(self, name):
+        return self.state_dir / f"{name}.json"
+
     def get(self, name=None) -> Sprite:
         name = name or self.active
         if not name:
             raise SpriteError("no sprite yet; call new_sprite first")
-        if name not in self.sprites:
-            path = self.state_dir / f"{name}.json"
-            if path.exists():
-                self.sprites[name] = Sprite.from_dict(json.loads(path.read_text("utf-8")))
-            else:
-                raise SpriteError(f"no sprite named {name!r}; open sprites: {sorted(self.sprites)}")
+        path = self._path(name)
+        disk = path.stat().st_mtime_ns if path.exists() else None
+        if name not in self.sprites or (disk is not None and disk != self.mtimes.get(name)):
+            # not loaded yet, or changed on disk by another process (the studio or another AI client)
+            if disk is None:
+                raise SpriteError(f"no sprite named {name!r}; sprites: {self.all_names()}")
+            self.sprites[name] = Sprite.from_dict(json.loads(path.read_text("utf-8")))
+            self.mtimes[name] = disk
+            self._bump(name)
         return self.sprites[name]
+
+    def _bump(self, name):
+        self.rev += 1
+        self.revs[name] = self.rev
 
     def save(self, sprite):
         self.state_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.state_dir / f"{sprite.name}.json.tmp"
         tmp.write_text(json.dumps(sprite.to_dict()), "utf-8")
-        os.replace(tmp, self.state_dir / f"{sprite.name}.json")
+        os.replace(tmp, self._path(sprite.name))
+        self.mtimes[sprite.name] = self._path(sprite.name).stat().st_mtime_ns
+        self._bump(sprite.name)
 
     def saved_names(self):
         if not self.state_dir.exists():
             return []
         return sorted(p.name[:-5] for p in self.state_dir.glob("*.json"))
+
+    def all_names(self):
+        return sorted(set(self.sprites) | set(self.saved_names()))
+
+    def delete(self, name):
+        self.sprites.pop(name, None)
+        p = self._path(name)
+        if p.exists():
+            p.unlink()
+        if self.active == name:
+            self.active = None
+        self._bump(name)
+
+    def reference_names(self):
+        if not self.ref_dir.exists():
+            return []
+        return sorted(p.stem for p in self.ref_dir.glob("*.png"))
 
     # ---- dispatch ------------------------------------------------------
     def call(self, name, args):
@@ -355,7 +409,7 @@ def set_palette(self, sprite=None, palette=None, colors=None):
 
 @_register
 def list_sprites(self):
-    names = sorted(set(self.sprites) | set(self.saved_names()))
+    names = self.all_names()
     if not names:
         return _text(f"No sprites yet. Output folder: {self.out_dir}")
     lines = []
@@ -403,7 +457,7 @@ def _paint(self, sprite, frame, all_frames, layer, mirror, fn):
             fn(sp, p)
             total += p.count
     except Exception:
-        sp.undo()
+        sp.rollback()
         raise
     self.save(sp)
     where = "all frames" if all_frames else f"frame {frames[0]}"
@@ -652,7 +706,7 @@ def update_layer(self, layer, sprite=None, rename=None, visible=None, opacity=No
     sp.snapshot()
     if rename:
         if any(l["name"] == rename for k, l in enumerate(sp.layers) if k != i):
-            sp.undo()
+            sp.rollback()
             raise SpriteError(f"layer {rename!r} already exists")
         sp.layers[i]["name"] = rename
     if visible is not None:
@@ -680,7 +734,7 @@ def resize_canvas(self, width, height, sprite=None, anchor="center"):
 @_register
 def undo(self, sprite=None, steps=None):
     sp = self.get(sprite)
-    n = _int(steps, "steps", 1, 1, 30)
+    n = _int(steps, "steps", 1, 1, 50)
     done = 0
     for _ in range(n):
         if not sp.history:
@@ -691,6 +745,63 @@ def undo(self, sprite=None, steps=None):
         raise SpriteError("nothing to undo")
     self.save(sp)
     return _text(f"Undid {done} step(s).")
+
+
+@_register
+def redo(self, sprite=None):
+    sp = self.get(sprite)
+    sp.redo()
+    self.save(sp)
+    return _text("Redone.")
+
+
+@_register
+def move_frame(self, frame, to, sprite=None):
+    sp = self.get(sprite)
+    sp.snapshot()
+    i = sp.move_frame(_int(frame, "frame"), _int(to, "to"))
+    self.save(sp)
+    return _text(f"Moved frame {frame} to {i}.")
+
+
+@_register
+def list_references(self):
+    names = self.reference_names()
+    if not names:
+        return _text("No reference sketches yet. The user can draw them on the Reference page of the studio "
+                     "(open_studio with page='reference').")
+    lines = []
+    for n in names:
+        p = self.ref_dir / f"{n}.png"
+        try:
+            w, h = struct.unpack(">II", p.read_bytes()[16:24])
+            lines.append(f"{n}: {w}x{h}  {p}")
+        except OSError:
+            continue
+    return _text("Reference sketches (look at one with get_reference):\n" + "\n".join(lines))
+
+
+@_register
+def get_reference(self, name):
+    if not isinstance(name, str) or not REF_NAME_RE.match(name):
+        raise SpriteError(f"invalid reference name {name!r}")
+    p = self.ref_dir / f"{name}.png"
+    if not p.is_file():
+        raise SpriteError(f"no reference named {name!r}; references: {self.reference_names()}")
+    data = p.read_bytes()
+    return [{"type": "image", "data": base64.b64encode(data).decode(), "mimeType": "image/png"},
+            {"type": "text", "text": f"Reference sketch '{name}' ({p}). Use it as a guide for shapes, colors and pose; "
+                                     f"redraw it as clean pixel art at the sprite's size."}]
+
+
+@_register
+def open_studio(self, page="editor", sprite=None):
+    if self.studio_opener is None:
+        raise SpriteError("the studio can't be opened from here")
+    if sprite:
+        self.get(sprite)
+        self.active = sprite
+    return _text(self.studio_opener(page if page in ("editor", "reference") else "editor", sprite or self.active))
 
 
 @_register
