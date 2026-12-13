@@ -231,10 +231,9 @@ class Hub:
             if not isinstance(n, str) or not NAME_RE.match(n):
                 raise SpriteError("bad sprite name")
         data = self.gif_bytes(names, _opt_int(body.get("scale")), body.get("background") or None)
-        if len(names) == 1:
-            folder, fname = self.ws.out_dir / names[0], f"{names[0]}.gif"
-        else:
-            folder, fname = self.ws.out_dir / "lineups", "_".join(names)[:120] + ".gif"
+        # a scratch copy for drag-out/copy: never on top of files the user exported themselves
+        folder = self.ws.out_dir / ".preview" / "gif"
+        fname = (names[0] if len(names) == 1 else "lineup_" + "_".join(names)[:120]) + ".gif"
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / fname
         path.write_bytes(data)

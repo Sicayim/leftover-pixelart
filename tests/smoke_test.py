@@ -303,6 +303,7 @@ def studio_test(cmd, out):
         assert http("/api/gif/..%2Fevil.gif")[0] == 400
         code, r = http("/api/gif_file", {"names": ["spr_live"]})
         assert code == 200 and Path(r["path"]).read_bytes()[:6] == b"GIF89a", r
+        assert ".preview" in Path(r["path"]).parts, r  # must not overwrite exported GIFs
         assert http("/api/native", {"action": "drag_file", "path": r["path"]})[1]["ok"] is False  # no app window here
         assert http("/api/reveal", {"path": "/etc/passwd"})[0] == 400
         c.close()
