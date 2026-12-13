@@ -30,7 +30,11 @@ def parse_color(value, palette=None):
         return tuple(vals) if len(vals) == 4 else (*vals, 255)
     if not isinstance(value, str):
         raise SpriteError(f"invalid color {value!r}")
-    s = value.strip().lower()
+    raw = value.strip()
+    if palette and len(raw) == 1 and raw in INDEX_CHARS and INDEX_CHARS.index(raw) < len(palette):
+        # single palette character, same as in draw_rows ('a' = index 10)
+        return _palette_color(INDEX_CHARS.index(raw), palette)
+    s = raw.lower()
     if s in ("transparent", "none", "clear", "erase"):
         return TRANSPARENT
     if s.isdigit() and not s.startswith("#"):

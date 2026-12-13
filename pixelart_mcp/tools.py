@@ -19,7 +19,7 @@ S_SPRITE = {"type": "string", "description": "Sprite name. Defaults to the sprit
 S_FRAME = {"type": "integer", "description": "Frame index, 0-based (negative counts from the end). Default 0."}
 S_ALL_FRAMES = {"type": "boolean", "description": "Apply to every frame instead of one. Default false."}
 S_LAYER = {"type": "string", "description": "Layer name or index (0 = bottom layer). Default 0."}
-S_COLOR = {"type": "string", "description": "'#rrggbb', '#rrggbbaa', a palette index like '3', or 'transparent'."}
+S_COLOR = {"type": "string", "description": "'#rrggbb', '#rrggbbaa', a palette index ('3', or the draw_rows character like 'a' = 10), or 'transparent'."}
 S_MIRROR = {"type": "string", "enum": ["none", "x", "y", "xy"],
             "description": "Symmetry: also paint the mirror image across the vertical (x) and/or horizontal (y) center line."}
 
