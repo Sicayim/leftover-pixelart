@@ -126,11 +126,16 @@ def open_window(url):
     args = [f"--app={url}", "--window-size=1440,900"]
     try:
         if sys.platform == "darwin":
-            for app in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium", "Arc"):
-                if Path(f"/Applications/{app}.app").exists() or Path.home().joinpath(f"Applications/{app}.app").exists():
-                    subprocess.Popen(["open", "-na", app, "--args", *args],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    return
+            # Run the browser's own binary: if it is already running it hands --app to the open
+            # instance (`open -na ... --args` is ignored by a running Chrome).
+            for app, exe in (("Google Chrome", "Google Chrome"), ("Microsoft Edge", "Microsoft Edge"),
+                             ("Brave Browser", "Brave Browser"), ("Chromium", "Chromium")):
+                for root in (Path("/Applications"), Path.home() / "Applications"):
+                    binary = root / f"{app}.app" / "Contents" / "MacOS" / exe
+                    if binary.exists():
+                        subprocess.Popen([str(binary), *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, start_new_session=True)
+                        return
         else:
             for exe in _chromium_candidates():
                 subprocess.Popen([exe, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
