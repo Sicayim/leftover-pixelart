@@ -1,0 +1,8 @@
+.venv/
+build/
+dist/
+*.spec
+.build.log
+__pycache__/
+*.pyc
+.DS_Store
