@@ -47,6 +47,10 @@ jobs:
       - name: Test the built executable
         run: python tests/smoke_test.py ${{ matrix.exe }}
 
+      - name: Test the app window opens (Windows)
+        if: runner.os == 'Windows'
+        run: python tests/window_test.py ${{ matrix.exe }}
+
       - name: Zip (Windows)
         if: runner.os == 'Windows'
         run: python -m zipfile -c ${{ matrix.name }}.zip ${{ matrix.exe }} README.md

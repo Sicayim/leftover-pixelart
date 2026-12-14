@@ -242,6 +242,10 @@ def run(hub, url, page="editor"):
 
 
 def _icon_path():
+    # On Windows, pywebview loads the icon with System.Drawing.Icon, which only takes .ico files: a PNG makes
+    # the window crash at startup. Pass nothing there and it uses the icon built into the .exe.
+    if sys.platform == "win32":
+        return None
     from pathlib import Path
     p = Path(__file__).resolve().parent / "web" / "icon.png"
     return str(p) if p.exists() else None
