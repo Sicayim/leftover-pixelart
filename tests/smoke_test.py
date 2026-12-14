@@ -6,6 +6,7 @@ Usage:
 """
 import base64
 import json
+import re
 import os
 import struct
 import subprocess
@@ -214,11 +215,59 @@ def main():
         gw, gh, gframes = gif_decode((ff / "spr_field.gif").read_bytes())
         assert len(gframes) == 2 and gw % 20 == 0 and gw // 20 == gh // 10, (gw, gh, len(gframes))
         c.tool("export", sprite="spr_field", formats=["frames"], frame_name="../x_{n}", expect_error=True)
+        new_tools(c, out)
         print(res)
     finally:
         c.close()
     studio_test(cmd, out)
     print("OK - all checks passed. Output in", out)
+
+
+def new_tools(c, out):
+    """Tags, blend modes, motion, palette swaps, directions, autotiles, GameMaker and the style guide."""
+    c.tool("set_style_guide", palette="pico8", light="top-left", notes="chunky outlines")
+    assert "chunky outlines" in c.tool("get_style_guide")[0]["text"]
+    c.tool("new_sprite", name="spr_hero_right", width=16, height=16)
+    c.tool("draw_shapes", shapes=[{"type": "rect", "x": 4, "y": 6, "w": 8, "h": 10, "color": "8", "filled": True},
+                                  {"type": "rect", "x": 10, "y": 8, "w": 2, "h": 2, "color": "0", "filled": True}])
+    c.tool("animate", kind="bob", frames=4, amount=1, split_y=10)
+    c.tool("set_tag", name="idle", from_frame=0, to_frame=3, direction="pingpong")
+    c.tool("add_frame", copy_from=0)
+    c.tool("animate", kind="move", from_frame=4, frames=3, dx=4, dy=0, x=4, y=6, w=8, h=10)
+    c.tool("set_tag", name="walk", from_frame=4, to_frame=7)
+    info = c.tool("sprite_info")[0]["text"]
+    assert "idle" in info and "walk" in info, info
+    c.tool("add_layer", name="shade")
+    c.tool("update_layer", layer="shade", blend="multiply", opacity=128)
+    c.tool("update_layer", layer="shade", blend="nonsense", expect_error=True)
+    c.tool("palette_swap", variants=[{"name": "spr_hero_blue_right", "hue": 180}])
+    res = " ".join(x.get("text", "") for x in c.tool("mirror_directions", base="spr_hero"))
+    assert "spr_hero_left" in res, res
+    c.tool("export", sprite="spr_hero_right", formats=["strip", "aseprite"], split_tags=True)
+    hf = Path(out) / "spr_hero_right"
+    assert (hf / "spr_hero_right_idle_strip6.png").exists() and (hf / "spr_hero_right_walk_strip4.png").exists(), list(hf.iterdir())
+    ase = (hf / "spr_hero_right.aseprite").read_bytes()
+    assert b"idle" in ase and b"walk" in ase
+    # 5 source tiles -> a 47-tile blob set
+    c.tool("new_sprite", name="spr_ground", width=40, height=8)
+    for i in range(5):
+        c.tool("draw_shapes", shapes=[{"type": "rect", "x": i * 8 + 1, "y": 1, "w": 6, "h": 6, "color": "3", "filled": True}])
+    c.tool("make_autotile", tile_size=8, layout="47")
+    at = json.loads((Path(out) / "spr_ground_autotile" / "spr_ground_autotile_autotile.json").read_text())
+    assert len(at["tiles"]) == 47, at.keys()
+    c.tool("preview", sprite="spr_ground_autotile", tiled=True)
+    # a GameMaker 2023+ project
+    gm = Path(out) / "gm"
+    (gm / "sprites").mkdir(parents=True)
+    (gm / "game.yyp").write_text('{\n  "$GMProject":"",\n  "%Name":"game",\n  "resources":[\n  ],\n  "resourceType":"GMProject",\n  "resourceVersion":"2.0",\n}')
+    c.tool("export_gamemaker", sprite="spr_hero_right", project=str(gm / "game.yyp"), split_tags=True)
+    yyp = (gm / "game.yyp").read_text()
+    for n in ("spr_hero_right", "spr_hero_right_idle", "spr_hero_right_walk"):
+        assert f'sprites/{n}/{n}.yy' in yyp, yyp
+        yy = json.loads(re.sub(r",(\s*[}\]])", r"\1", (gm / "sprites" / n / f"{n}.yy").read_text()))
+        assert yy["width"] == 16 and len(yy["frames"]) == len(list((gm / "sprites" / n).glob("*.png")))
+    c.tool("export", sprite="spr_hero_right", formats=["mp4"], expect_error=True)  # no editor, no ffmpeg here
+    c.tool("set_style_guide", clear=True)
 
 
 def studio_test(cmd, out):
@@ -306,6 +355,19 @@ def studio_test(cmd, out):
         assert ".preview" in Path(r["path"]).parts, r  # must not overwrite exported GIFs
         assert http("/api/native", {"action": "drag_file", "path": r["path"]})[1]["ok"] is False  # no app window here
         assert http("/api/reveal", {"path": "/etc/passwd"})[0] == 400
+
+        # what the user has open and selected reaches the AI
+        assert http("/api/editor_state", {"sprite": "spr_live", "frame": 0, "layer": "Layer 1",
+                                          "selection": {"x": 2, "y": 2, "w": 3, "h": 3}})[0] == 200
+        http("/api/state")
+        es = c.tool("get_editor_state")
+        assert "spr_live" in " ".join(x.get("text", "") for x in es) and any(x["type"] == "image" for x in es), es
+        assert http("/api/open_url", {"url": "https://evil.example/"})[0] == 400
+        assert http("/api/video_save", {"name": "spr_live", "data": base64.b64encode(b"not a video").decode()})[0] == 400
+        code, sg = http("/api/style_guide", {"clear": True, "light": "top-right"})
+        assert code == 200 and http("/api/style_guide")[1] == {"light": "top-right"}, sg
+        http("/api/style_guide", {"clear": True})
+        assert http("/intro.png", token=None)[0] == 200 and http("/intro.wav", token=None)[0] == 200
         c.close()
     finally:
         hub.terminate()

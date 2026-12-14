@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from . import __version__, gif, native
+from . import __version__, gif, native, updater
 from .canvas import SpriteError
 from .tools import NAME_RE, REF_NAME_RE, Workspace, lineup_animation, sprite_gif
 
@@ -193,6 +193,83 @@ class Hub:
         self._next_id = 1
         self.settings_dir = SETTINGS_DIR
         self._gif_cache = {}
+        self.editor = {}          # what the user has open, posted by the editor page
+        self.last_poll = 0.0      # when an editor page last asked for the state
+        self.video_jobs = {}      # mp4s the AI asked for, rendered by the editor page
+        self._job_id = 0
+        self.ws.editor_state = self.editor_state
+        self.ws.video_renderer = self.render_video
+
+    # ---- the editor page as a helper for the AI ----
+    def editor_state(self):
+        if time.time() - self.last_poll > 5 or not self.editor:
+            return None
+        return {k: v for k, v in self.editor.items() if k != "t"}
+
+    def set_editor_state(self, body):
+        keep = ("sprite", "frame", "layer", "tool", "color", "color2", "selection", "zoom", "frames_selected", "tag")
+        self.editor = {k: body.get(k) for k in keep if body.get(k) is not None}
+        self.editor["t"] = time.time()
+        return {"ok": True}
+
+    def _wait_unlocked(self, ev, timeout):
+        # the AI's tool call holds the lock; let the editor's requests through while it renders
+        n = 0
+        while True:
+            try:
+                self.lock.release()
+                n += 1
+            except RuntimeError:
+                break
+        try:
+            return ev.wait(timeout)
+        finally:
+            for _ in range(n):
+                self.lock.acquire()
+
+    def render_video(self, name, scale, background, repeat):
+        """Ask an open editor page to encode an mp4 (WebCodecs). None if no editor is open."""
+        if time.time() - self.last_poll > 3:
+            return None
+        self._job_id += 1
+        jid = self._job_id
+        job = {"id": jid, "name": name, "scale": scale, "background": background or "", "repeat": repeat,
+               "event": threading.Event(), "data": None, "error": None, "claimed": False}
+        self.video_jobs[jid] = job
+        try:
+            if not self._wait_unlocked(job["event"], 180):
+                raise SpriteError("the editor did not finish the video in time")
+            if job["error"]:
+                raise SpriteError("the editor could not make the video: " + job["error"])
+            return job["data"]
+        finally:
+            self.video_jobs.pop(jid, None)
+
+    def video_result(self, body):
+        job = self.video_jobs.get(int(body.get("id", 0)))
+        if not job:
+            return {"ok": False}
+        if body.get("error"):
+            job["error"] = str(body["error"])[:300]
+        else:
+            job["data"] = base64.b64decode(body.get("data", ""))
+        job["event"].set()
+        return {"ok": True}
+
+    def save_video(self, body):
+        name = body.get("name")
+        if not isinstance(name, str) or not NAME_RE.match(name):
+            raise SpriteError("bad sprite name")
+        data = base64.b64decode(body.get("data", ""))
+        if data[4:8] != b"ftyp":
+            raise SpriteError("not an mp4")
+        folder = self.ws.out_dir / name
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{name}.mp4"
+        path.write_bytes(data)
+        with self.lock:
+            self._log("you", "export", name, None, False, f"saved {path.name}")
+        return {"ok": True, "path": str(path)}
 
     def _log(self, source, tool, sprite, frame, error, text):
         self.activity.append({"id": self._next_id, "t": time.time(), "source": source, "tool": tool,
@@ -242,7 +319,7 @@ class Hub:
     def is_export_file(self, path):
         try:
             p = Path(path).resolve()
-            return p.is_file() and p.suffix.lower() in (".gif", ".png") and self.ws.out_dir.resolve() in p.parents
+            return p.is_file() and p.suffix.lower() in (".gif", ".png", ".mp4") and self.ws.out_dir.resolve() in p.parents
         except OSError:
             return False
 
@@ -272,6 +349,13 @@ class Hub:
             return result
 
     def state(self):
+        self.last_poll = time.time()
+        job = next((j for j in self.video_jobs.values() if not j["claimed"]), None)
+        if job:
+            job["claimed"] = True
+            job_info = {k: job[k] for k in ("id", "name", "scale", "background", "repeat")}
+        else:
+            job_info = None
         with self.lock:
             sprites = []
             for n in self.ws.all_names():
@@ -283,13 +367,13 @@ class Hub:
                                 "frames": len(sp.frames), "rev": self.ws.revs.get(n, 0)})
             return {"rev": self.ws.rev, "active": self.ws.active, "sprites": sprites,
                     "activity": list(self.activity), "references": self.ws.reference_names(),
-                    "out": str(self.ws.out_dir), "version": __version__}
+                    "out": str(self.ws.out_dir), "version": __version__, "video_job": job_info}
 
     def sprite_json(self, name):
         with self.lock:
             sp = self.ws.get(name)
             return {"name": sp.name, "width": sp.width, "height": sp.height,
-                    "palette": [list(c) for c in sp.palette], "layers": sp.layers,
+                    "palette": [list(c) for c in sp.palette], "layers": sp.layers, "tags": sp.tags,
                     "frames": [{"duration": f["duration"],
                                 "cels": [base64.b64encode(bytes(c)).decode() for c in f["cels"]]}
                                for f in sp.frames],
@@ -397,6 +481,12 @@ def make_handler(hub):
 
         def do_GET(self):
             url = urlparse(self.path)
+            if url.path in ("/intro.png", "/intro.wav", "/icon.png"):
+                if not self._guard(False):
+                    return
+                f = WEB_DIR / url.path[1:]
+                ctype = "audio/wav" if f.suffix == ".wav" else "image/png"
+                return self._send(200, f.read_bytes(), ctype, {"Cache-Control": "max-age=86400"})
             if url.path in pages:
                 if not self._guard(False):
                     return
@@ -425,6 +515,10 @@ def make_handler(hub):
                     data = hub.gif_bytes(names, _opt_int(q.get("scale", [None])[0]), q.get("bg", [None])[0] or None)
                     return self._send(200, data, "image/gif",
                                       {"Content-Disposition": f'inline; filename="{url.path[9:]}"'})
+                if url.path == "/api/update":
+                    return self._send(200, updater.check(q.get("force", [""])[0] == "1"))
+                if url.path == "/api/style_guide":
+                    return self._send(200, hub.ws.style_guide())
                 if url.path == "/api/reference":
                     name = q.get("name", [""])[0]
                     if not REF_NAME_RE.match(name):
@@ -480,13 +574,41 @@ def make_handler(hub):
                         return self._send(200, b.copy_png(str(body.get("data", ""))))
                     if act == "read_png":
                         return self._send(200, {"ok": True, "data": b.read_png()})
+                    if act == "play_intro":
+                        return self._send(200, b.play_sound(str(WEB_DIR / "intro.wav")))
+                    if act == "stop_sound":
+                        return self._send(200, b.stop_sound())
+                    if act == "pick_file":
+                        return self._send(200, b.pick_file())
                     return self._send(400, {"error": "unknown action"})
                 if url.path == "/api/gif_file":
                     return self._send(200, hub.gif_file(body))
+                if url.path == "/api/editor_state":
+                    return self._send(200, hub.set_editor_state(body))
+                if url.path == "/api/video_result":
+                    return self._send(200, hub.video_result(body))
+                if url.path == "/api/video_save":
+                    return self._send(200, hub.save_video(body))
+                if url.path == "/api/style_guide":
+                    return self._send(200, hub.tool("set_style_guide", body, "you"))
+                if url.path == "/api/open_url":
+                    u = str(body.get("url", ""))
+                    if not u.startswith(f"https://github.com/{updater.REPO}/"):
+                        raise SpriteError("only the LO PixelArt release page can be opened")
+                    webbrowser.open(u)
+                    return self._send(200, {"ok": True})
+                if url.path == "/api/update_install":
+                    cmd = updater.install()
+                    self._send(200, {"ok": True})
+                    updater.relaunch(cmd)
+                    threading.Thread(target=hub.httpd.shutdown, daemon=True).start()
+                    if native.running():
+                        threading.Timer(0.3, native.quit_all).start()
+                    return
                 if url.path == "/api/reveal":
                     return self._send(200, hub.reveal(body))
                 self._send(404, {"error": "not found"})
-            except (SpriteError, ValueError, KeyError, OSError, binascii.Error) as e:
+            except (SpriteError, ValueError, KeyError, OSError, binascii.Error, RuntimeError) as e:
                 self._send(400, {"error": str(e)})
 
     return Handler
@@ -511,6 +633,7 @@ def run_studio(out_dir, page="editor", sprite=None, background=False, open_ui=Tr
             except (OSError, ValueError):
                 open_window(studio_url(existing, page, sprite), page)
         return
+    updater.cleanup_old()
     port = port or int(os.environ.get("PIXELART_PORT", DEFAULT_PORT))
     httpd, port = _bind(port)
     token = secrets.token_urlsafe(24)

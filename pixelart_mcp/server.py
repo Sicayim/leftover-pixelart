@@ -57,7 +57,7 @@ class Server:
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {"name": "pixelart-mcp", "title": "Pixel Art for GameMaker", "version": __version__},
-                    "instructions": INSTRUCTIONS + f"\nOutput folder: {self.ws.out_dir}",
+                    "instructions": INSTRUCTIONS + f"\nOutput folder: {self.ws.out_dir}" + ("\n" + self.ws.style_guide_text() if self.ws.style_guide() else ""),
                 }
             elif method == "ping":
                 result = {}

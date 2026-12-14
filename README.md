@@ -19,20 +19,33 @@ the editor (when you open it) and the MCP server (when an AI app starts it).
 Open **LO PixelArt.app** (macOS) or double-click `pixelart-mcp.exe` (Windows). It opens in its own window
 (the system WebKit on macOS, Edge WebView2 on Windows; no browser needed):
 
-- **See every frame**: frame thumbnails, a live animation preview, onion skin, and a **backdrop color** (e.g. your
-  game's grass `#436D60`) instead of the checkerboard.
+- **See every frame**: frame thumbnails, a live animation preview, onion skin (several frames before in red and
+  after in blue), and a **backdrop color** (e.g. your game's grass `#436D60`) instead of the checkerboard.
 - **Paint frames yourself** with **Aseprite-style shortcuts**: B pencil, E eraser, G bucket, I eyedropper, L line,
   U rectangle, Shift+U ellipse, M marquee, V move, H or Space hand, X swap colors, right-click paints the 2nd color,
   Shift+click draws a line, `[` `]` brush size, Ctrl/Cmd+C/X/V copy/cut/paste (also images from other apps),
   Delete, Shift+H/Shift+V flip, Alt+N/Alt+B/Alt+C frames, Shift+N layer, Enter play, F3 onion skin, 1-6 zoom.
-  Press **F1** (or ⌨ Keys) for the full list. Layers, palettes, undo/redo, frame timing, canvas size and export too.
+  Q lasso, W magic wand (Shift adds to a selection), P pixel-perfect pencil, Shift+D dither brush, T tile mode.
+  Press **F1** (or ⌨ Keys) for the full list. Layers with opacity and blend modes (multiply, screen, overlay, …),
+  palettes, undo/redo, frame timing, canvas size and export too. Big canvases stay fast: only the pixels you
+  touch are redrawn.
+- **Tags**: Shift+click frames, then **Tag** to name the range (idle, walk, attack). Click a tag to play only those
+  frames. Export can write every tag as its own sprite.
+- **Tiles**: tile mode shows the canvas repeated 3x3 so you can draw across the edges, and the tile grid shows
+  tile borders. **More → Autotile set** turns 5 drawn tiles into a 47-tile blob set for GameMaker auto tiles.
+- **More** menu: **Motion** (in-between frames: move a selection over N frames with easing, idle bob, squash
+  and stretch, shake), **Palette swap** (recolored copies with a live preview), **Mirror directions** (make
+  `_left` from `_right` and so on), **Send to GameMaker**, **Save MP4** (up to 1080p, for sharing) and the
+  project **Style guide**.
+- **Updates**: the app checks GitHub for a new version and can install it and restart.
 - **Drag the GIF out**: the corner of the canvas shows the animation as a GIF. Drag it into a chat, a folder or
   another app, or use **copy** / **folder**. Drop a PNG or GIF onto the canvas to paste it in.
 - **Line-up**: play several sprites side by side (e.g. all four walk directions) on the backdrop color, and drag
   that out as one GIF too.
 - **Watch the AI draw live**: while the editor is open, every AI tool call goes into it. The canvas updates,
   the frame the AI touched flashes, and the Activity panel shows what the AI (purple) and you (blue) did. With
-  *follow AI* on, the editor switches to whatever sprite the AI is working on.
+  *follow AI* on, the editor switches to whatever sprite the AI is working on. The AI can also see what you have
+  open and selected: select a part and say *"make this part shinier"*.
 - **Reference page** (✎ Reference): a sketch board with brush, eraser and line (pen pressure supported), plus
   pasted or dropped images to trace over. Sketches save under a name, and the AI can look at them: say
   *"look at my reference 'hero pose' and turn it into a 32x32 sprite"*.
@@ -153,6 +166,7 @@ Tips for better results:
 - Pick a size and a palette up front (`list_palettes` shows the built-ins: pico8, db16, db32, endesga32, sweetie16, gameboy, grayscale8, or give your own hex colors).
 - Ask the AI to **preview and check** after each step. It gets the image back.
 - For animation, ask it to draw frame 0, then `add_frame` with `copy_from` and change only what moves.
+- Set a **style guide** once (palette, outline, light direction, sizes): every new sprite follows it.
 
 ### Tools the AI gets
 | Tool | What it does |
@@ -172,12 +186,25 @@ Tips for better results:
 | `preview` | scaled-up image of all frames, returned to the AI; several sprites side by side and a backdrop color |
 | `stamp` | copy a sprite or a region of it into another sprite/layer, with flip and rotate (reuse hand-pixelled parts) |
 | `dither_fill`, `shade_edge` | checker/Bayer dithering and gradients; hue-shifted highlight and shadow along the silhouette |
-| `export` | strip / png / numbered frames (`{name}_{n:03}`) / sheet / gif / aseprite |
+| `export` | strip / png / numbered frames (`{name}_{n:03}`) / sheet / gif / aseprite / mp4; each tag as its own sprite |
+| `export_gamemaker` | write the sprite straight into a GameMaker project (.yyp): frames, speed, origin |
+| `set_tag` | name frame ranges (idle, walk) with forward, reverse or ping-pong playback |
+| `animate` | in-between frames: move a region with easing, idle bob, squash and stretch, shake |
+| `palette_swap` | recolored copies (color map, hue, saturation, lightness) shown side by side |
+| `mirror_directions` | make the missing `_left` / `_up_left` … sprites by mirroring, shown as a line-up |
+| `make_autotile` | a 47-tile (or 16-tile) autotile set from 5 drawn tiles |
+| `get_style_guide`, `set_style_guide` | the project's palette, outline, light and size rules |
+| `get_editor_state` | what the user has open and selected in the editor, with an image of the selection |
 | `import_png`, `import_layer` | load a PNG or strip as a new sprite, or as a new layer of an existing sprite |
 
 ---
 
 ## 4. Import into GameMaker
+
+**Straight into the project (easiest)**: in the editor use **More → Send to GameMaker** and pick your `.yyp`, or
+ask the AI to `export_gamemaker`. The sprite appears in the Asset Browser with all frames, the right speed and
+origin (GameMaker asks to reload if the project is open). A backup `.yyp.bak` is kept. Tags can each become
+their own sprite (`spr_hero_idle`, `spr_hero_walk`). The steps below are the manual way.
 
 **Animation strip (recommended)**
 1. In GameMaker, create a sprite (right-click **Sprites → Create → Sprite**) and name it, e.g. `spr_coin`.

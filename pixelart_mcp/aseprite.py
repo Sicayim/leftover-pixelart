@@ -7,6 +7,8 @@ non-empty layer/frame (cropped to its content), the palette, and optional tags.
 import struct
 import zlib
 
+from .canvas import BLEND_MODES
+
 
 def _string(s: str) -> bytes:
     b = s.encode("utf-8")
@@ -50,6 +52,8 @@ def encode(sprite, tags=None) -> bytes:
     reverse, pingpong).
     """
     w, h = sprite.width, sprite.height
+    if tags is None:
+        tags = getattr(sprite, "tags", None) or None
     frames_bytes = []
     for fi, frame in enumerate(sprite.frames):
         chunks = []
@@ -63,7 +67,8 @@ def encode(sprite, tags=None) -> bytes:
             chunks.append(_chunk(0x2019, pal_data))
             for layer in sprite.layers:
                 flags = 2 | (1 if layer.get("visible", True) else 0)
-                data = struct.pack("<HHHHHHB3x", flags, 0, 0, 0, 0, 0, layer.get("opacity", 255))
+                data = struct.pack("<HHHHHHB3x", flags, 0, 0, 0, 0, BLEND_MODES.get(layer.get("blend", "normal"), 0),
+                                   layer.get("opacity", 255))
                 chunks.append(_chunk(0x2004, data + _string(layer["name"])))
             if tags:
                 dirs = {"forward": 0, "reverse": 1, "pingpong": 2}

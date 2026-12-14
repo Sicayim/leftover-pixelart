@@ -100,6 +100,48 @@ class Bridge:
         except Exception as e:  # pragma: no cover
             return {"ok": False, "error": str(e)}
 
+    def play_sound(self, path):
+        """Play a short sound file (the startup intro) without waiting for it."""
+        try:
+            if sys.platform == "darwin":
+                import AppKit
+                snd = AppKit.NSSound.alloc().initWithContentsOfFile_byReference_(path, True)
+                self._sound = snd  # keep it alive while it plays
+                snd.play()
+            elif sys.platform == "win32":
+                import winsound
+                winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            else:
+                return {"ok": False, "error": "not supported on this system"}
+            return {"ok": True}
+        except Exception as e:  # pragma: no cover
+            return {"ok": False, "error": str(e)}
+
+    def stop_sound(self):
+        try:
+            if sys.platform == "darwin" and getattr(self, "_sound", None) is not None:
+                self._sound.stop()
+            elif sys.platform == "win32":
+                import winsound
+                winsound.PlaySound(None, 0)
+        except Exception:
+            pass
+        return {"ok": True}
+
+    def pick_file(self, kind="yyp"):
+        """A native Open dialog for the GameMaker project file."""
+        import webview
+        wins = [w for w in webview.windows if w.title and "Reference" not in w.title] or webview.windows
+        if not wins:
+            return {"ok": False, "error": "no window"}
+        dialog = getattr(getattr(webview, "FileDialog", None), "OPEN", None)
+        if dialog is None:
+            dialog = webview.OPEN_DIALOG
+        r = wins[0].create_file_dialog(dialog, file_types=("GameMaker project (*.yyp)", "All files (*.*)"))
+        if not r:
+            return {"ok": True, "path": ""}
+        return {"ok": True, "path": r[0] if isinstance(r, (list, tuple)) else str(r)}
+
     def read_png(self):
         """The image on the system clipboard as base64 PNG, or '' if there is none."""
         import base64

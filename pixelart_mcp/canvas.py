@@ -1,12 +1,16 @@
 """Sprite model: frames x layers of RGBA pixel buffers, plus drawing operations."""
 import base64
-import copy
 import zlib
 
 TRANSPARENT = (0, 0, 0, 0)
 
 # Characters used for palette indexes in draw_rows / get_pixels when no legend is given.
 INDEX_CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+# Layer blend modes (the same names and numbers Aseprite uses).
+BLEND_MODES = {"normal": 0, "multiply": 1, "screen": 2, "overlay": 3, "darken": 4, "lighten": 5,
+               "difference": 10, "add": 16, "subtract": 17}
+TAG_DIRECTIONS = ("forward", "reverse", "pingpong")
 
 
 class SpriteError(ValueError):
@@ -76,25 +80,54 @@ class Sprite:
         self.palette = []  # list of (r,g,b,a)
         self.layers = [{"name": "Layer 1", "visible": True, "opacity": 255}]
         self.frames = [{"duration": 100, "cels": [self._blank()]}]
+        self.tags = []  # [{"name", "from", "to", "direction"}], frame ranges like Aseprite tags
         self.history = []
         self.future = []
+        self._pool = {}  # undo snapshots share identical cels: (len, crc) -> bytes
+        self._enc = {}   # saved cels: (len, crc) -> compressed base64, so saving skips unchanged cels
 
     # ---- basics -------------------------------------------------------
     def _blank(self):
         return bytearray(self.width * self.height * 4)
 
+    def _frozen(self, cel):
+        # undo keeps cels as shared read-only bytes: unchanged cels cost nothing per step,
+        # which matters for big canvases with many frames
+        key = (len(cel), zlib.crc32(cel))
+        b = self._pool.get(key)
+        if b is None or b != cel:
+            b = bytes(cel)
+            self._pool[key] = b
+        return b
+
     def _state(self):
-        return copy.deepcopy((self.palette, self.layers, self.frames, self.width, self.height))
+        frames = [{"duration": f["duration"], "cels": [self._frozen(c) for c in f["cels"]]} for f in self.frames]
+        return ([tuple(c) for c in self.palette], [dict(l) for l in self.layers], frames,
+                self.width, self.height, [dict(t) for t in self.tags])
+
+    def _restore(self, st):
+        pal, layers, frames, self.width, self.height, tags = st
+        self.palette = list(pal)
+        self.layers = [dict(l) for l in layers]
+        self.frames = [{"duration": f["duration"], "cels": [bytearray(c) for c in f["cels"]]} for f in frames]
+        self.tags = [dict(t) for t in tags]
+
+    def _prune_pool(self):
+        if len(self._pool) < 256:
+            return
+        live = {id(c) for st in self.history + self.future for f in st[2] for c in f["cels"]}
+        self._pool = {k: b for k, b in self._pool.items() if id(b) in live}
 
     def snapshot(self):
         """Save state for undo (kept to the last 50 steps)."""
         self.history.append(self._state())
         del self.history[:-50]
         self.future.clear()
+        self._prune_pool()
 
     def rollback(self):
         """Drop the last snapshot and restore it (used when an edit fails halfway)."""
-        self.palette, self.layers, self.frames, self.width, self.height = self.history.pop()
+        self._restore(self.history.pop())
 
     def undo(self):
         if not self.history:
@@ -106,7 +139,7 @@ class Sprite:
         if not self.future:
             raise SpriteError("nothing to redo")
         self.history.append(self._state())
-        self.palette, self.layers, self.frames, self.width, self.height = self.future.pop()
+        self._restore(self.future.pop())
 
     def frame_index(self, frame):
         n = len(self.frames)
@@ -146,6 +179,12 @@ class Sprite:
             return len(self.frames) - 1
         at = max(0, min(len(self.frames), int(at)))
         self.frames.insert(at, frame)
+        for t in self.tags:  # a frame added inside a tag joins it; tags after it shift right
+            if t["from"] >= at and not (t["from"] == at == len(self.frames) - 1):
+                t["from"] += 1
+                t["to"] += 1
+            elif t["from"] < at <= t["to"] + 1 and at <= t["to"]:
+                t["to"] += 1
         return at
 
     def move_frame(self, frame, to):
@@ -157,13 +196,39 @@ class Sprite:
     def delete_frame(self, frame):
         if len(self.frames) == 1:
             raise SpriteError("cannot delete the only frame")
-        del self.frames[self.frame_index(frame)]
+        f = self.frame_index(frame)
+        del self.frames[f]
+        keep = []
+        for t in self.tags:
+            if t["from"] == t["to"] == f:
+                continue
+            if t["from"] > f:
+                t["from"] -= 1
+            if t["to"] >= f:
+                t["to"] -= 1
+            keep.append(t)
+        self.tags = keep
+
+    # ---- tags ---------------------------------------------------------
+    def set_tag(self, name, start, end, direction="forward"):
+        a, b = sorted((self.frame_index(start), self.frame_index(end)))
+        if direction not in TAG_DIRECTIONS:
+            raise SpriteError(f"direction must be one of {list(TAG_DIRECTIONS)}")
+        self.tags = [t for t in self.tags if t["name"] != name]
+        self.tags.append({"name": name, "from": a, "to": b, "direction": direction})
+        self.tags.sort(key=lambda t: (t["from"], t["to"]))
+
+    def tag(self, name):
+        for t in self.tags:
+            if t["name"] == name:
+                return t
+        raise SpriteError(f"no tag named {name!r}; tags: {[t['name'] for t in self.tags]}")
 
     def add_layer(self, name, at=None):
         if any(l["name"] == name for l in self.layers):
             raise SpriteError(f"layer {name!r} already exists")
         at = len(self.layers) if at is None else max(0, min(len(self.layers), int(at)))
-        self.layers.insert(at, {"name": name, "visible": True, "opacity": 255})
+        self.layers.insert(at, {"name": name, "visible": True, "opacity": 255, "blend": "normal"})
         for f in self.frames:
             f["cels"].insert(at, self._blank())
         return at
@@ -182,7 +247,8 @@ class Sprite:
             raise SpriteError("layer 0 is the bottom layer; nothing to merge into")
         top = self.layers[i]
         for f in self.frames:
-            _blend_into(f["cels"][i - 1], f["cels"][i], top["opacity"] if top["visible"] else 0)
+            _blend_into(f["cels"][i - 1], f["cels"][i], top["opacity"] if top["visible"] else 0,
+                        top.get("blend", "normal"))
         self.delete_layer(i)
 
     def resize(self, width, height, anchor="center"):
@@ -204,7 +270,7 @@ class Sprite:
         f = self.frames[self.frame_index(frame)]
         for layer, cel in zip(self.layers, f["cels"]):
             if layer["visible"] and layer["opacity"] > 0:
-                _blend_into(out, cel, layer["opacity"])
+                _blend_into(out, cel, layer["opacity"], layer.get("blend", "normal"))
         return out
 
     def used_colors(self):
@@ -217,22 +283,35 @@ class Sprite:
         return seen
 
     # ---- persistence --------------------------------------------------
+    def _encode_cel(self, c):
+        key = (len(c), zlib.crc32(c))
+        hit = self._enc.get(key)
+        if hit is None:
+            hit = base64.b64encode(zlib.compress(bytes(c), 1)).decode()
+            if len(self._enc) > 512:
+                self._enc.clear()
+            self._enc[key] = hit
+        return hit
+
     def to_dict(self):
-        return {
+        d = {
             "format": "pixelart-mcp/1",
             "name": self.name, "width": self.width, "height": self.height,
             "palette": [list(c) for c in self.palette],
             "layers": self.layers,
-            "frames": [{"duration": f["duration"],
-                        "cels": [base64.b64encode(zlib.compress(bytes(c))).decode() for c in f["cels"]]}
+            "frames": [{"duration": f["duration"], "cels": [self._encode_cel(c) for c in f["cels"]]}
                        for f in self.frames],
         }
+        if self.tags:
+            d["tags"] = self.tags
+        return d
 
     @classmethod
     def from_dict(cls, d):
         s = cls(d["name"], d["width"], d["height"])
         s.palette = [tuple(c) for c in d.get("palette", [])]
-        s.layers = d["layers"]
+        s.layers = [dict(l, blend=l.get("blend", "normal")) for l in d["layers"]]
+        s.tags = [dict(t) for t in d.get("tags", [])]
         s.frames = [{"duration": f["duration"],
                      "cels": [bytearray(zlib.decompress(base64.b64decode(c))) for c in f["cels"]]}
                     for f in d["frames"]]
@@ -241,22 +320,54 @@ class Sprite:
 
 # ---- pixel buffer helpers --------------------------------------------------
 
-def _blend_into(dst, src, opacity=255):
-    """Alpha-composite src over dst in place (both RGBA buffers of equal size)."""
+def _mix(mode, b, s):
+    """One color channel (0..255) of the blend modes; b = below, s = the layer."""
+    if mode == "multiply":
+        return b * s // 255
+    if mode == "screen":
+        return 255 - (255 - b) * (255 - s) // 255
+    if mode == "overlay":
+        return 2 * b * s // 255 if b < 128 else 255 - 2 * (255 - b) * (255 - s) // 255
+    if mode == "darken":
+        return min(b, s)
+    if mode == "lighten":
+        return max(b, s)
+    if mode == "difference":
+        return abs(b - s)
+    if mode == "add":
+        return min(255, b + s)
+    if mode == "subtract":
+        return max(0, b - s)
+    return s
+
+
+def _blend_into(dst, src, opacity=255, mode="normal"):
+    """Composite src over dst in place (both RGBA buffers of equal size), with a blend mode."""
+    if mode not in BLEND_MODES:
+        mode = "normal"
     for i in range(0, len(src), 4):
         sa = src[i + 3]
         if not sa:
             continue
         sa = sa * opacity // 255
-        if sa == 255:
-            dst[i:i + 4] = src[i:i + 4]
-            continue
         da = dst[i + 3]
+        if mode == "normal" or not da:
+            if sa == 255:
+                dst[i:i + 4] = src[i:i + 4]
+                continue
+            rgb = src[i:i + 3]
+        else:
+            # blended color where there is something below, the layer's own color where there isn't
+            rgb = [(_mix(mode, dst[i + k], src[i + k]) * da + src[i + k] * (255 - da)) // 255 for k in range(3)]
+            if sa == 255:
+                dst[i:i + 3] = bytes(rgb)
+                dst[i + 3] = 255
+                continue
         oa = sa + da * (255 - sa) // 255
         if oa == 0:
             continue
         for k in range(3):
-            dst[i + k] = (src[i + k] * sa + dst[i + k] * da * (255 - sa) // 255) // oa
+            dst[i + k] = (rgb[k] * sa + dst[i + k] * da * (255 - sa) // 255) // oa
         dst[i + 3] = oa
 
 
